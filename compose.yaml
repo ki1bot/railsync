@@ -1,0 +1,114 @@
+name: railsync
+
+x-app: &app
+    image: railsync-development:local
+    build:
+        context: .
+        dockerfile: Dockerfile
+        target: development
+    working_dir: /app
+    init: true
+    environment:
+        TZ: Asia/Jakarta
+    volumes:
+        - .:/app
+        - node_modules:/app/node_modules
+        - go_modules:/go/pkg/mod
+        - go_cache:/root/.cache/go-build
+    networks:
+        - railsync-network
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+
+services:
+    app:
+        <<: *app
+        container_name: railsync-app
+        command: ['npm', 'run', 'dev:server']
+        ports:
+            - '127.0.0.1:8000:8000'
+
+    vite:
+        <<: *app
+        container_name: railsync-vite
+        command:
+            - npm
+            - run
+            - dev:vite
+            - --
+            - --host
+            - 0.0.0.0
+            - --port
+            - '5173'
+            - --strictPort
+        ports:
+            - '127.0.0.1:5173:5173'
+
+    worker:
+        <<: *app
+        container_name: railsync-worker
+        command: ['npm', 'run', 'dev:queue']
+
+    scheduler:
+        <<: *app
+        container_name: railsync-scheduler
+        command: ['go', 'run', '.', 'schedule:work']
+
+    postgres:
+        image: postgres:18
+        container_name: railsync-postgres
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ${POSTGRES_DB:-railsync}
+            POSTGRES_USER: ${POSTGRES_USER:-railsync}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+        ports:
+            - '127.0.0.1:5433:5432'
+        volumes:
+            - postgres_data:/var/lib/postgresql
+        networks:
+            - railsync-network
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+            start_period: 10s
+
+    redis:
+        image: redis:8-alpine
+        container_name: railsync-redis
+        restart: unless-stopped
+        command: ['redis-server', '--appendonly', 'yes']
+        volumes:
+            - redis_data:/data
+        networks:
+            - railsync-network
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 3s
+            retries: 10
+
+    mailpit:
+        image: axllent/mailpit:latest
+        container_name: railsync-mailpit
+        restart: unless-stopped
+        ports:
+            - '127.0.0.1:8025:8025'
+        networks:
+            - railsync-network
+
+networks:
+    railsync-network:
+        driver: bridge
+
+volumes:
+    postgres_data:
+    redis_data:
+    node_modules:
+    go_modules:
+    go_cache:
