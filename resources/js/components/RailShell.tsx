@@ -53,9 +53,14 @@ export function RailShell({
                         )}
 
                         {admin && (
-                            <Link href="/admin" className="hover:underline">
-                                Operasional
-                            </Link>
+                            <>
+                                <Link href="/admin" className="hover:underline">
+                                    Operasional
+                                </Link>
+                                <Link href="/admin/data" className="hover:underline">
+                                    Data
+                                </Link>
+                            </>
                         )}
 
                         <Link href={signed ? '/account' : '/login'} className={secondary}>

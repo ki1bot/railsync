@@ -46,6 +46,18 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/logout", account.Logout)
 
 		route.Get("/admin", admin.Index)
+		route.Get("/admin/data", admin.Data)
+
+		route.Post("/admin/stations", admin.StoreStation)
+		route.Post("/admin/stations/{code}/update", admin.UpdateStation)
+		route.Post("/admin/stations/{code}/delete", admin.DeleteStation)
+
+		route.Post("/admin/schedules", admin.StoreSchedule)
+		route.Post("/admin/schedules/{id}/update", admin.UpdateSchedule)
+		route.Post("/admin/schedules/{id}/delete", admin.DeleteSchedule)
+
+		route.Post("/admin/users/{id}/role", admin.UpdateUserRole)
+		route.Post("/admin/expired", admin.ExpireReservations)
 
 		route.Post("/reservations", welcome.Reserve)
 		route.Post("/reservations/{booking}/pay", welcome.Action("pay"))

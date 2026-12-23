@@ -348,7 +348,8 @@ function BookingRow({ booking, now }: { booking: Booking; now: number }) {
 }
 
 export default function Welcome(p: Props) {
-    const notice = usePage().flash?.notice;
+    const flash = usePage().flash;
+    const notice = flash?.notice;
 
     const [clock, setClock] = useState({
         base: p.serverUnix,
@@ -398,6 +399,12 @@ export default function Welcome(p: Props) {
             </div>
 
             <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6">
+                {typeof flash?.error === 'string' && (
+                    <div className="print:hidden">
+                        <Errors errors={{ error: flash.error }} />
+                    </div>
+                )}
+
                 {typeof notice === 'string' && (
                     <div className="print:hidden">
                         <Notice value={notice} />
