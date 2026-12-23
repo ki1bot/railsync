@@ -3,15 +3,42 @@ package routes
 import (
 	"net/http"
 
+	"app/handlers/account"
+	"app/handlers/welcome"
+
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
-
-	"app/handlers/welcome"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", welcome.Show)
+
+	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
+		route.Get("/login", account.Page("login")).Name("login")
+		route.Get("/register", account.Page("register"))
+		route.Get("/forgot-password", account.Page("forgot"))
+		route.Get("/reset-password/{token}", account.Page("reset")).Name("password.reset")
+
+		route.Post("/login", account.Login).Middleware(middleware.ThrottlePerMinute(10))
+		route.Post("/register", account.Register).Middleware(middleware.ThrottlePerMinute(5))
+		route.Post("/forgot-password", account.SendReset).Middleware(middleware.ThrottlePerMinute(5))
+		route.Post("/reset-password", account.Reset).Middleware(middleware.ThrottlePerMinute(5))
+	})
+
+	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
+		route.Get("/account", account.Page("profile")).Name("dashboard")
+		route.Post("/account/profile", account.UpdateName)
+		route.Post("/account/password", account.ChangePassword).Middleware(middleware.ThrottlePerMinute(5))
+		route.Post("/logout", account.Logout)
+
+		route.Post("/reservations", welcome.Reserve)
+		route.Post("/reservations/{booking}/pay", welcome.Action("pay"))
+		route.Post("/reservations/{booking}/cancel", welcome.Action("cancel"))
+		route.Post("/inspection", welcome.Inspect)
+	})
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
