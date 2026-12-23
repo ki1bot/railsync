@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"app/handlers/account"
+	"app/handlers/admin"
 	"app/handlers/welcome"
 
 	"go.laravel.com/auth"
@@ -22,17 +23,29 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/forgot-password", account.Page("forgot"))
 		route.Get("/reset-password/{token}", account.Page("reset")).Name("password.reset")
 
-		route.Post("/login", account.Login).Middleware(middleware.ThrottlePerMinute(10))
-		route.Post("/register", account.Register).Middleware(middleware.ThrottlePerMinute(5))
-		route.Post("/forgot-password", account.SendReset).Middleware(middleware.ThrottlePerMinute(5))
-		route.Post("/reset-password", account.Reset).Middleware(middleware.ThrottlePerMinute(5))
+		route.Post("/login", account.Login).
+			Middleware(middleware.ThrottlePerMinute(10))
+
+		route.Post("/register", account.Register).
+			Middleware(middleware.ThrottlePerMinute(5))
+
+		route.Post("/forgot-password", account.SendReset).
+			Middleware(middleware.ThrottlePerMinute(5))
+
+		route.Post("/reset-password", account.Reset).
+			Middleware(middleware.ThrottlePerMinute(5))
 	})
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/account", account.Page("profile")).Name("dashboard")
 		route.Post("/account/profile", account.UpdateName)
-		route.Post("/account/password", account.ChangePassword).Middleware(middleware.ThrottlePerMinute(5))
+
+		route.Post("/account/password", account.ChangePassword).
+			Middleware(middleware.ThrottlePerMinute(5))
+
 		route.Post("/logout", account.Logout)
+
+		route.Get("/admin", admin.Index)
 
 		route.Post("/reservations", welcome.Reserve)
 		route.Post("/reservations/{booking}/pay", welcome.Action("pay"))

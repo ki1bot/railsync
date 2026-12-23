@@ -7,7 +7,11 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 export default defineConfig({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**'],
-        options: { denyWarnings: true, typeAware: true, typeCheck: true },
+        options: {
+            denyWarnings: true,
+            typeAware: true,
+            typeCheck: true,
+        },
     },
     fmt: {
         printWidth: 120,
@@ -30,6 +34,9 @@ export default defineConfig({
         port: 5173,
         strictPort: true,
         origin: 'http://localhost:5173',
+        cors: {
+            origin: ['http://localhost:8000', 'http://127.0.0.1:8000'],
+        },
         hmr: {
             host: 'localhost',
             clientPort: 5173,

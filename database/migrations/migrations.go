@@ -16,6 +16,7 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000001_create_cache_table", Run: createCacheTable},
 	{Name: "0001_01_01_000002_create_jobs_table", Run: createJobsTable},
 	{Name: "2026_12_23_000001_create_rail_system", Run: createRailSystem},
+	{Name: "2026_12_23_000002_lazy_expiry", Run: lazyExpiry},
 }
 
 func createRailSystem(ctx context.Context) error {
@@ -23,9 +24,11 @@ func createRailSystem(ctx context.Context) error {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}
+
 		if _, err := db.Exec(ctx, statement); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
