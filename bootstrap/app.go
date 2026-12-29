@@ -54,8 +54,32 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
+	authProps := map[string]any{
+		"signed":    false,
+		"admin":     false,
+		"operator":  false,
+		"inspector": false,
+		"role":      "",
+	}
+
+	if user := models.CurrentUser(r); user != nil {
+		role, err := db.SelectOne[string](
+			r,
+			"select coalesce((select role from rail_staff where user_id=?), 'PENGGUNA')",
+			user.ID,
+		)
+		if err == nil {
+			authProps["signed"] = true
+			authProps["role"] = role
+			authProps["admin"] = role == "ADMIN"
+			authProps["operator"] = role == "ADMIN" || role == "OPERATOR"
+			authProps["inspector"] = role == "INSPECTOR"
+		}
+	}
+
 	return inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
+		"auth":   authProps,
 	}, nil
 }

@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ACESFilmicToneMapping } from 'three';
+import { ACESFilmicToneMapping, PCFShadowMap } from 'three';
 
 function ContextMonitor({ onLost }: { onLost: () => void }) {
     const { gl, setDpr, size } = useThree();
@@ -39,13 +39,14 @@ export default function SceneCanvas({ children, ...props }: ComponentProps<typeo
     return (
         <Canvas
             {...props}
+            shadows={{ type: PCFShadowMap }}
             frameloop="demand"
             dpr={[1, 1.5]}
             gl={{
                 antialias: true,
                 powerPreference: 'default',
                 toneMapping: ACESFilmicToneMapping,
-                toneMappingExposure: 1.04,
+                toneMappingExposure: 1.06,
             }}
         >
             <ContextMonitor onLost={() => setLost(true)} />

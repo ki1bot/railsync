@@ -280,7 +280,11 @@ export default function BookingRow({
                                         >
                                             Kembali
                                         </button>
-                                        <Form action={`/reservations/${booking.id}/cancel`} method="post">
+                                        <Form
+                                            action={`/reservations/${booking.id}/cancel`}
+                                            method="post"
+                                            onSuccess={() => setConfirming(false)}
+                                        >
                                             {({ processing }) => (
                                                 <button
                                                     disabled={processing}

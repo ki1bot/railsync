@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -203,25 +204,29 @@ func UpdateSettings(r *web.Request) *web.Response {
 		return web.Redirect("/admin")
 	}
 
-	_, err := db.Exec(
-		r,
-		`update rail_settings
-		 set max_passengers=?,hold_minutes=?,booking_cutoff_minutes=?,
-		     checkin_minutes=?,cancel_minutes=?,fee_percent=?
-		 where singleton`,
-		input.MaxPassengers,
-		input.HoldMinutes,
-		input.BookingCutoffMinutes,
-		input.CheckinMinutes,
-		input.CancelMinutes,
-		input.FeePercent,
-	)
+	detail, _ := json.Marshal(input)
+	err := db.Transaction(r, func(ctx context.Context) error {
+		if _, err := db.Exec(
+			ctx,
+			`update rail_settings
+			 set max_passengers=?,hold_minutes=?,booking_cutoff_minutes=?,
+			     checkin_minutes=?,cancel_minutes=?,fee_percent=?
+			 where singleton`,
+			input.MaxPassengers,
+			input.HoldMinutes,
+			input.BookingCutoffMinutes,
+			input.CheckinMinutes,
+			input.CancelMinutes,
+			input.FeePercent,
+		); err != nil {
+			return err
+		}
+
+		return writeSystemAudit(ctx, actor.ID, "SETTINGS", "rail_settings", "UPDATE", string(detail))
+	})
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	detail, _ := json.Marshal(input)
-	_ = writeSystemAudit(r, actor.ID, "SETTINGS", "rail_settings", "UPDATE", string(detail))
 
 	inertia.Flash(r, "notice", "Konfigurasi bisnis berhasil diperbarui.")
 	return web.Redirect("/admin")

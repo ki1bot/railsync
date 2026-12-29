@@ -1,4 +1,4 @@
-import { Instance, Instances, OrbitControls } from '@react-three/drei';
+import { OrbitControls, useGLTF } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, RefObject } from 'react';
@@ -6,8 +6,9 @@ import { Vector3 } from 'three';
 
 import { secondary } from '@/components/RailShell';
 import { Block } from './Models';
-import { useReducedMotion } from './SceneFrame';
+import { RAILWAY_GLB } from './RailwayModelsGLB';
 import SceneCanvas from './SceneCanvas';
+import { useReducedMotion } from './SceneFrame';
 import { canSelectSeat, seatLayout } from './seat-layout';
 import type { Seat } from './seat-layout';
 
@@ -33,6 +34,32 @@ const labels: Record<Seat['status'], string> = {
     UNAVAILABLE: 'Tidak tersedia',
 };
 
+function CarriageInteriorShellGLB({ length }: { length: number }) {
+    const gltf = useGLTF(RAILWAY_GLB.carriageInterior);
+
+    const shell = useMemo(() => {
+        const clone = gltf.scene.clone(true);
+        clone.traverse((child) => {
+            if (/^Seat_\d+_[A-D]/.test(child.name)) {
+                child.visible = false;
+            }
+        });
+        return clone;
+    }, [gltf.scene]);
+
+    const scaleZ = Math.max(0.35, (length + 1.2) / 19.6);
+    const scaleX = 5.3 / 2.94;
+
+    return (
+        <primitive
+            object={shell}
+            position={[0, -0.78, 0]}
+            rotation={[0, Math.PI / 2, 0]}
+            scale={[scaleZ, 0.92, scaleX]}
+        />
+    );
+}
+
 function SeatLabels({
     layout,
     buttons,
@@ -46,7 +73,7 @@ function SeatLabels({
         for (const seat of layout.seats) {
             const button = buttons.current.get(seat.label);
             if (!button) continue;
-            point.set(seat.position[0], seat.position[1] + 0.96, seat.position[2]).project(camera);
+            point.set(seat.position[0], seat.position[1] + 0.98, seat.position[2]).project(camera);
             button.style.transform = `translate(-50%, -50%) translate(${((point.x + 1) * size.width) / 2}px, ${((1 - point.y) * size.height) / 2}px)`;
             button.style.visibility = Math.abs(point.z) <= 1 ? 'visible' : 'hidden';
         }
@@ -72,11 +99,12 @@ function SeatMesh({
     const baseColor = active ? '#002852' : hovered && allowed ? '#123e72' : colors[seat.status];
     const headrestColor = active ? '#001a38' : hovered && allowed ? '#123e72' : '#dde4eb';
     const emissive = active ? '#002852' : hovered && allowed ? '#86aae5' : '#000000';
-    const emissiveIntensity = active ? 0.25 : hovered && allowed ? 0.28 : 0;
+    const emissiveIntensity = active ? 0.3 : hovered && allowed ? 0.28 : 0;
+    const liftY = active ? 0.08 : hovered && allowed ? 0.03 : 0;
 
     return (
         <group
-            position={seat.position}
+            position={[seat.position[0], seat.position[1] + liftY, seat.position[2]]}
             onClick={(event) => {
                 event.stopPropagation();
                 if (allowed) onSelect();
@@ -141,7 +169,6 @@ export default function SeatScene({ seats, selected, count, disabled, onSelect }
     const distance = Math.max(12, layout.length * 1.05);
 
     const hoveredSeat = hoveredLabel ? layout.seats.find((s) => s.label === hoveredLabel) : undefined;
-    const windowCount = Math.max(2, Math.floor(layout.length / 2.2));
 
     useEffect(() => {
         if (!hoveredSeat) {
@@ -161,66 +188,10 @@ export default function SeatScene({ seats, selected, count, disabled, onSelect }
                 <SceneCanvas camera={{ position: [2.2, distance * 1.35, distance * 0.44], fov: 44 }}>
                     <color attach="background" args={['#edf2f6']} />
                     <hemisphereLight args={['#f8fafc', '#94a3b8', 2.2]} />
-                    <directionalLight position={[6, 14, 8]} intensity={1.9} color="#fff7eb" />
-                    <directionalLight position={[-6, 10, -8]} intensity={0.7} color="#dbeafe" />
+                    <directionalLight position={[6, 14, 8]} intensity={1.95} color="#fff7eb" />
+                    <directionalLight position={[-6, 10, -8]} intensity={0.75} color="#dbeafe" />
 
-                    <Block position={[0, 0.1, 0]} scale={[5.4, 0.2, layout.length]} color="#d5dde4" roughness={0.85} />
-                    <Block
-                        position={[0, 0.21, 0]}
-                        scale={[0.72, 0.02, layout.length - 0.3]}
-                        color="#64748b"
-                        roughness={0.9}
-                    />
-                    <Block
-                        position={[0, 0.215, 0]}
-                        scale={[0.56, 0.02, layout.length - 0.4]}
-                        color="#8fa3b3"
-                        roughness={0.88}
-                    />
-
-                    <Block
-                        position={[0, 0.95, -layout.length / 2 + 0.08]}
-                        scale={[5.2, 1.5, 0.16]}
-                        color="#cbd5e1"
-                        roughness={0.75}
-                    />
-                    <Block
-                        position={[0, 1.52, -layout.length / 2 + 0.18]}
-                        scale={[2.1, 0.22, 0.06]}
-                        color="#002852"
-                        roughness={0.5}
-                    />
-
-                    {[-2.62, 2.62].map((wallX) => (
-                        <group key={wallX} position={[wallX, 0, 0]}>
-                            <Block
-                                position={[0, 0.72, 0]}
-                                scale={[0.14, 1.24, layout.length]}
-                                color="#c4d0da"
-                                roughness={0.72}
-                            />
-                            <Block
-                                position={[wallX > 0 ? -0.22 : 0.22, 1.38, 0]}
-                                scale={[0.42, 0.05, layout.length - 0.6]}
-                                color="#94a3b8"
-                                roughness={0.45}
-                                metalness={0.35}
-                            />
-                            <mesh position={[wallX > 0 ? -0.1 : 0.1, 1.32, 0]}>
-                                <boxGeometry args={[0.04, 0.03, layout.length - 0.8]} />
-                                <meshStandardMaterial color="#fffbeb" emissive="#fef3c7" emissiveIntensity={0.8} />
-                            </mesh>
-                        </group>
-                    ))}
-
-                    <Instances limit={windowCount * 2}>
-                        <boxGeometry args={[0.04, 0.56, 1.45]} />
-                        <meshStandardMaterial color="#c4dceb" roughness={0.18} metalness={0.45} />
-                        {Array.from({ length: windowCount }, (_, i) => {
-                            const z = (i - (windowCount - 1) / 2) * 2.1;
-                            return [-2.53, 2.53].map((x) => <Instance key={`${i}:${x}`} position={[x, 0.95, z]} />);
-                        })}
-                    </Instances>
+                    <CarriageInteriorShellGLB length={layout.length} />
 
                     {layout.seats.map((seat) => {
                         const active = selected.includes(seat.label);
@@ -290,7 +261,7 @@ export default function SeatScene({ seats, selected, count, disabled, onSelect }
                 <p className="text-xs text-muted-foreground" role="status">
                     {hoveredSeat
                         ? `Kursi ${hoveredSeat.label} · ${selected.includes(hoveredSeat.label) ? 'Dipilih' : labels[hoveredSeat.status]}`
-                        : 'Arah perjalanan ke bagian depan gerbong'}
+                        : 'Arah perjalanan ke bagian depan gerbong · Interior Nusantara Explorer'}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
                     <button

@@ -276,6 +276,7 @@ export default function AdminData(p: Props) {
                         <Form
                             action={scheduleAction}
                             method="post"
+                            onSuccess={resetSchedule}
                             className="grid gap-3 rounded-lg bg-muted p-4 sm:grid-cols-2 lg:grid-cols-4"
                         >
                             {({ processing }) => (
@@ -516,6 +517,7 @@ export default function AdminData(p: Props) {
                         <Form
                             action={stationAction}
                             method="post"
+                            onSuccess={resetStation}
                             className="grid gap-3 rounded-lg bg-muted p-4 sm:grid-cols-[160px_1fr_220px_auto] sm:items-end"
                         >
                             {({ processing }) => (

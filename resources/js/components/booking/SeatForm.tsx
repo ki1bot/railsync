@@ -1,8 +1,8 @@
-import { Form, Link } from '@inertiajs/react';
-import { Check, Lock, LockKeyhole, User, X } from 'lucide-react';
+import { Form, Link, usePage } from '@inertiajs/react';
+import { Box, Check, Grid2x2, Lock, LockKeyhole, User, X } from 'lucide-react';
 import { lazy, useState } from 'react';
 
-import { Errors, field, money, panel, primary, secondary } from '@/components/RailShell';
+import { Errors, field, money, panel, primary } from '@/components/RailShell';
 import SceneFrame from '@/components/railway/SceneFrame';
 import { canSelectSeat } from '@/components/railway/seat-layout';
 import type { Seat } from '@/components/railway/seat-layout';
@@ -86,6 +86,8 @@ export default function SeatForm({
         );
     }
 
+    const currentUrl = usePage().url;
+    const loginHref = `/login?next=${encodeURIComponent(currentUrl.includes('#') ? currentUrl : `${currentUrl}#kursi`)}`;
     const total = trip.fare * selected.length;
     const ready = selected.length === count && selected.every((seat) => names[seat]?.trim());
 
@@ -97,7 +99,7 @@ export default function SeatForm({
                         {processing ? 'Memproses…' : 'Buat reservasi'}
                     </button>
                 ) : (
-                    <Link href="/login" className={`${primary} w-full`}>
+                    <Link href={loginHref} className={`${primary} w-full`}>
                         Masuk untuk memesan
                     </Link>
                 );
@@ -154,22 +156,36 @@ export default function SeatForm({
                                     </li>
                                 </ul>
 
-                                <div className="flex gap-2" role="group" aria-label="Tampilan kursi">
+                                <div
+                                    className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+                                    role="group"
+                                    aria-label="Tampilan kursi"
+                                >
                                     <button
                                         type="button"
-                                        className={mode === '2d' ? primary : secondary}
+                                        className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-semibold transition-colors duration-100 ${
+                                            mode === '2d'
+                                                ? 'bg-card text-primary shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        }`}
                                         aria-pressed={mode === '2d'}
                                         onClick={() => setMode('2d')}
                                     >
-                                        Denah 2D
+                                        <Grid2x2 aria-hidden="true" className="size-4" />
+                                        Denah Kursi 2D
                                     </button>
                                     <button
                                         type="button"
-                                        className={mode === '3d' ? primary : secondary}
+                                        className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-semibold transition-colors duration-100 ${
+                                            mode === '3d'
+                                                ? 'bg-card text-primary shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        }`}
                                         aria-pressed={mode === '3d'}
                                         onClick={() => setMode('3d')}
                                     >
-                                        Interior 3D
+                                        <Box aria-hidden="true" className="size-4" />
+                                        Interior Gerbong 3D
                                     </button>
                                 </div>
 
@@ -195,17 +211,17 @@ export default function SeatForm({
                                 )}
 
                                 {preset ? (
-                                    <div className="mx-auto max-w-md space-y-2 rounded-lg border border-border bg-muted p-3">
-                                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 text-center font-mono text-[11px] font-semibold text-muted-foreground sm:gap-2">
-                                            <span className="col-span-2">Jendela A/B</span>
+                                    <div className="mx-auto max-w-lg space-y-2.5 rounded-xl border border-border bg-muted/60 p-4 sm:p-5">
+                                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2 text-center font-mono text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                            <span className="col-span-2">Jendela Kiri (A, B)</span>
                                             <span>Lorong</span>
-                                            <span className="col-span-2">Jendela C/D</span>
+                                            <span className="col-span-2">Jendela Kanan (C, D)</span>
                                         </div>
 
                                         {rows.map((row) => (
                                             <div
                                                 key={row}
-                                                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 sm:gap-2"
+                                                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2"
                                             >
                                                 {seatButton(byLabel.get(row + 'A'), row + 'A', processing)}
                                                 {seatButton(byLabel.get(row + 'B'), row + 'B', processing)}

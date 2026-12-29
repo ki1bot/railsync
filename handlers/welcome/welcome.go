@@ -10,11 +10,32 @@ import (
 	"app/models"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 )
+
+func ensureActiveUser(r *web.Request) (*models.User, *web.Response) {
+	user := models.CurrentUser(r)
+	if user == nil {
+		return nil, web.Abort(http.StatusUnauthorized)
+	}
+	active, err := db.SelectOne[bool](
+		r,
+		"select coalesce((select active from rail_account_status where user_id=?), true)",
+		user.ID,
+	)
+	if err != nil {
+		return nil, web.Fail(err)
+	}
+	if !active {
+		_ = auth.Logout(r)
+		return nil, web.Abort(http.StatusForbidden)
+	}
+	return user, nil
+}
 
 type Filters struct {
 	Origin      string `json:"origin"`
@@ -417,6 +438,11 @@ func Show(r *web.Request) *web.Response {
 }
 
 func Reserve(r *web.Request) *web.Response {
+	user, res := ensureActiveUser(r)
+	if res != nil {
+		return res
+	}
+
 	var input struct {
 		Trip       int64  `json:"trip"`
 		RequestKey string `json:"request_key"`
@@ -442,7 +468,7 @@ func Reserve(r *web.Request) *web.Response {
 	result, err := db.SelectOne[string](
 		r,
 		"select rail_book(?,?,?::uuid,?::jsonb)",
-		models.CurrentUser(r).ID,
+		user.ID,
 		input.Trip,
 		input.RequestKey,
 		input.People,
@@ -453,10 +479,16 @@ func Reserve(r *web.Request) *web.Response {
 		result,
 		err,
 		"Reservasi tercatat. Periksa batas pembayaran pada riwayat.",
+		"/#reservasi",
 	)
 }
 
 func Pay(r *web.Request) *web.Response {
+	user, res := ensureActiveUser(r)
+	if res != nil {
+		return res
+	}
+
 	id := r.PathValue("booking")
 	if !uuidPattern.MatchString(id) {
 		return web.Abort(http.StatusNotFound)
@@ -478,7 +510,7 @@ func Pay(r *web.Request) *web.Response {
 	result, err := db.SelectOne[string](
 		r,
 		"select rail_pay(?,?::uuid,?,?)",
-		models.CurrentUser(r).ID,
+		user.ID,
 		id,
 		method,
 		simulateFail,
@@ -493,7 +525,7 @@ func Pay(r *web.Request) *web.Response {
 			"error",
 			"Pembayaran simulasi gagal. Anda dapat mencoba kembali sebelum batas waktu berakhir.",
 		)
-		return web.Redirect("/")
+		return web.Redirect("/#reservasi")
 	}
 
 	return transactionResponse(
@@ -501,11 +533,17 @@ func Pay(r *web.Request) *web.Response {
 		result,
 		nil,
 		"Pembayaran simulasi berhasil. E-ticket telah diterbitkan.",
+		"/#tiket",
 	)
 }
 
 func Action(operation string) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
+		user, res := ensureActiveUser(r)
+		if res != nil {
+			return res
+		}
+
 		id := r.PathValue("booking")
 
 		if !uuidPattern.MatchString(id) {
@@ -515,7 +553,7 @@ func Action(operation string) func(*web.Request) *web.Response {
 		result, err := db.SelectOne[string](
 			r,
 			"select rail_action(?,?::uuid,?)",
-			models.CurrentUser(r).ID,
+			user.ID,
 			id,
 			operation,
 		)
@@ -525,11 +563,17 @@ func Action(operation string) func(*web.Request) *web.Response {
 			result,
 			err,
 			"Status reservasi sudah diperbarui.",
+			"/#reservasi",
 		)
 	}
 }
 
 func Inspect(r *web.Request) *web.Response {
+	user, res := ensureActiveUser(r)
+	if res != nil {
+		return res
+	}
+
 	var input struct {
 		Trip  int64  `json:"trip"`
 		Token string `json:"token"`
@@ -551,12 +595,12 @@ func Inspect(r *web.Request) *web.Response {
 	result, err := db.SelectOne[string](
 		r,
 		"select rail_checkin(?,?,?::uuid)",
-		models.CurrentUser(r).ID,
+		user.ID,
 		input.Trip,
 		input.Token,
 	)
 
-	return transactionResponse(r, result, err, "Check-in berhasil dicatat.")
+	return transactionResponse(r, result, err, "Check-in berhasil dicatat.", "/#inspeksi")
 }
 
 func transactionResponse(
@@ -564,6 +608,7 @@ func transactionResponse(
 	result string,
 	err error,
 	notice string,
+	target string,
 ) *web.Response {
 	if err != nil {
 		return web.Fail(err)
@@ -587,5 +632,5 @@ func transactionResponse(
 
 	inertia.Flash(r, "notice", notice)
 
-	return web.Redirect("/")
+	return web.Redirect(target)
 }

@@ -1,10 +1,11 @@
-import { Head, usePage } from '@inertiajs/react';
-import { TrainFront } from 'lucide-react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Errors, money, Notice, panel, RailShell } from '@/components/RailShell';
 import BookingRow from '@/components/booking/BookingRow';
 import BookingSteps from '@/components/booking/BookingSteps';
+import HeroBanner from '@/components/booking/HeroBanner';
 import InspectorSection from '@/components/booking/InspectorSection';
 import SearchForm from '@/components/booking/SearchForm';
 import SeatForm from '@/components/booking/SeatForm';
@@ -23,6 +24,7 @@ import type {
     Trip,
 } from '@/components/booking/types';
 import RailwayExperience from '@/components/railway/RailwayExperience';
+import { stageFromBookingContext } from '@/components/railway/scrollytelling';
 import type { Seat } from '@/components/railway/seat-layout';
 
 type Props = {
@@ -72,6 +74,11 @@ export default function Welcome(p: Props) {
           : p.tickets.some((t) => t.status === 'ISSUED')
             ? 4
             : 1;
+    const journeyStage = stageFromBookingContext({
+        hasSelectedTrip: Boolean(selectedTrip),
+        hasPendingBooking: p.bookings.some(isPendingActive),
+        hasConfirmedTicket: p.tickets.some((t) => t.status === 'ISSUED'),
+    });
 
     useEffect(() => {
         const start = performance.now();
@@ -90,35 +97,47 @@ export default function Welcome(p: Props) {
         return p.stations.find((station) => station.code === code)?.name ?? code;
     }
 
+    const availableRoutes = Array.from(
+        p.trips
+            .reduce((acc, t) => {
+                const key = `${t.origin}->${t.destination}`;
+                const existing = acc.get(key);
+                if (!existing || t.fare < existing.minFare) {
+                    acc.set(key, {
+                        key,
+                        origin: t.origin,
+                        destination: t.destination,
+                        train: t.train,
+                        minFare: t.fare,
+                        count: (existing?.count ?? 0) + 1,
+                    });
+                } else {
+                    existing.count += 1;
+                }
+
+                return acc;
+            }, new Map<string, { key: string; origin: string; destination: string; train: string; minFare: number; count: number }>())
+            .values(),
+    ).slice(0, 3);
+
     return (
-        <RailShell signed={p.signed} admin={p.admin} operator={p.operator}>
+        <RailShell signed={p.signed} admin={p.admin} operator={p.operator} inspector={p.inspector}>
             <Head title="Cari perjalanan kereta" />
 
-            <section className="bg-primary text-primary-foreground print:hidden">
-                <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14 sm:pb-24">
-                    <p className="inline-flex items-center gap-2 rounded-full bg-primary-container px-3 py-1 text-xs font-semibold text-primary-container-foreground">
-                        <TrainFront aria-hidden="true" className="size-3.5" />
-                        Simulasi reservasi kereta api
-                    </p>
-                    <h1 className="mt-4 max-w-2xl font-heading text-display-mobile font-bold sm:text-display">
-                        Pesan tiket kereta api dengan ketersediaan kursi presisi
-                    </h1>
-                    <p className="mt-3 max-w-xl text-base text-primary-container-foreground">
-                        Cari jadwal, pilih kursi langsung dari denah, lalu selesaikan pembayaran simulasi sebelum batas
-                        waktu berakhir.
-                    </p>
-                </div>
-            </section>
+            <HeroBanner
+                initialStage={journeyStage}
+                searchCard={
+                    <section
+                        id="pencarian"
+                        aria-label="Cari perjalanan"
+                        className="scroll-mt-20 rounded-xl border border-border bg-card p-4 shadow-md sm:p-5 print:hidden"
+                    >
+                        <SearchForm stations={p.stations} filters={p.filters} maximum={p.maximum} />
+                    </section>
+                }
+            />
 
-            <div className="mx-auto grid max-w-6xl gap-6 px-4 pb-8 sm:px-6">
-                <section
-                    id="pencarian"
-                    aria-label="Cari perjalanan"
-                    className={`${panel} relative -mt-12 scroll-mt-4 p-4 sm:p-6 print:hidden`}
-                >
-                    <SearchForm stations={p.stations} filters={p.filters} maximum={p.maximum} />
-                </section>
-
+            <div className="mx-auto grid max-w-6xl gap-8 px-4 pt-8 pb-12 sm:px-6">
                 {typeof flash?.error === 'string' && (
                     <div className="print:hidden">
                         <Errors errors={{ error: flash.error }} />
@@ -131,21 +150,111 @@ export default function Welcome(p: Props) {
                     </div>
                 )}
 
+                {availableRoutes.length > 0 && !p.filters.origin && !p.filters.destination && (
+                    <section aria-labelledby="rute-tersedia" className="space-y-4 print:hidden">
+                        <div className="flex flex-wrap items-end justify-between gap-2">
+                            <div>
+                                <h2 id="rute-tersedia" className="font-heading text-2xl font-semibold text-foreground">
+                                    Rute Tersedia
+                                </h2>
+                                <p className="text-sm text-muted-foreground">
+                                    Pilih rute langsung dari jadwal aktif untuk memeriksa ketersediaan kursi terkini.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid gap-4 md:grid-cols-3">
+                            {availableRoutes.map((route) => (
+                                <Link
+                                    key={route.key}
+                                    href={`/?${new URLSearchParams({
+                                        origin: route.origin,
+                                        destination: route.destination,
+                                        date: p.filters.date,
+                                        count: String(p.filters.count),
+                                    })}#jadwal`}
+                                    className="group flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 transition-colors duration-100 hover:border-primary"
+                                >
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div>
+                                            <p className="font-heading text-lg font-semibold text-foreground">
+                                                {station(route.origin)} ({route.origin}) → {station(route.destination)}{' '}
+                                                ({route.destination})
+                                            </p>
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                                {route.train} · {route.count} jadwal aktif
+                                            </p>
+                                        </div>
+                                        <ArrowRight
+                                            aria-hidden="true"
+                                            className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-primary"
+                                        />
+                                    </div>
+
+                                    <div className="flex items-baseline justify-between border-t border-dashed border-border pt-3">
+                                        <span className="text-xs text-muted-foreground">Mulai dari</span>
+                                        <span className="font-mono text-base font-bold text-primary tabular-nums">
+                                            {money.format(route.minFare)}
+                                        </span>
+                                    </div>
+                                </Link>
+                            ))}
+                        </div>
+                    </section>
+                )}
+
+                {p.signed && (
+                    <nav
+                        aria-label="Pintasan akun"
+                        className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 print:hidden"
+                    >
+                        <a
+                            href="#reservasi"
+                            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-border bg-muted px-3 text-xs font-semibold text-foreground transition-colors duration-100 hover:border-primary hover:text-primary"
+                        >
+                            Reservasi saya
+                            <span className="rounded-full bg-card px-2 py-0.5 font-mono text-[11px] text-primary">
+                                {p.bookings.length}
+                            </span>
+                        </a>
+                        <a
+                            href="#tiket"
+                            className="inline-flex min-h-10 items-center gap-2 rounded-md border border-border bg-muted px-3 text-xs font-semibold text-foreground transition-colors duration-100 hover:border-primary hover:text-primary"
+                        >
+                            E-ticket saya
+                            <span className="rounded-full bg-card px-2 py-0.5 font-mono text-[11px] text-primary">
+                                {p.tickets.length}
+                            </span>
+                        </a>
+                        {p.inspector && (
+                            <a
+                                href="#inspeksi"
+                                className="inline-flex min-h-10 items-center gap-2 rounded-md border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors duration-100 hover:bg-primary-container"
+                            >
+                                Pemeriksaan tiket (Inspector)
+                            </a>
+                        )}
+                    </nav>
+                )}
+
                 <div className="print:hidden">
                     <BookingSteps current={currentStep} />
                 </div>
 
                 <TripList trips={p.trips} stations={p.stations} filters={p.filters} selected={p.trip} />
 
-                <RailwayExperience
-                    train={selectedTrip?.train}
-                    tripKey={selectedTrip?.id}
-                    description={
-                        selectedTrip
-                            ? `${station(selectedTrip.origin)} → ${station(selectedTrip.destination)} · ${selectedTrip.departure} sampai ${selectedTrip.arrival} · ${money.format(selectedTrip.fare)} / orang · ${selectedTrip.free} kursi tersedia`
-                            : undefined
-                    }
-                />
+                <div id="visual-3d" className="scroll-mt-20">
+                    <RailwayExperience
+                        train={selectedTrip?.train}
+                        tripKey={selectedTrip?.id}
+                        stage={journeyStage}
+                        description={
+                            selectedTrip
+                                ? `${station(selectedTrip.origin)} → ${station(selectedTrip.destination)} · ${selectedTrip.departure} sampai ${selectedTrip.arrival} · ${money.format(selectedTrip.fare)} / orang · ${selectedTrip.free} kursi tersedia`
+                                : undefined
+                        }
+                    />
+                </div>
 
                 {selectedTrip && (
                     <section id="kursi" className={`${panel} scroll-mt-4 p-4 sm:p-5 print:hidden`}>

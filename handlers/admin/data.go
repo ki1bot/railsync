@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
@@ -87,6 +88,19 @@ func currentAdmin(r *web.Request) (*models.User, *web.Response) {
 		return nil, web.Abort(http.StatusUnauthorized)
 	}
 
+	active, err := db.SelectOne[bool](
+		r,
+		"select coalesce((select active from rail_account_status where user_id=?), true)",
+		user.ID,
+	)
+	if err != nil {
+		return nil, web.Fail(err)
+	}
+	if !active {
+		_ = auth.Logout(r)
+		return nil, web.Abort(http.StatusForbidden)
+	}
+
 	allowed, err := db.SelectOne[bool](
 		r,
 		"select exists(select from rail_staff where user_id=? and role='ADMIN')",
@@ -107,6 +121,19 @@ func currentOperator(r *web.Request) (*models.User, *web.Response) {
 	user := models.CurrentUser(r)
 	if user == nil {
 		return nil, web.Abort(http.StatusUnauthorized)
+	}
+
+	active, err := db.SelectOne[bool](
+		r,
+		"select coalesce((select active from rail_account_status where user_id=?), true)",
+		user.ID,
+	)
+	if err != nil {
+		return nil, web.Fail(err)
+	}
+	if !active {
+		_ = auth.Logout(r)
+		return nil, web.Abort(http.StatusForbidden)
 	}
 
 	allowed, err := db.SelectOne[bool](
@@ -153,9 +180,9 @@ func activeStationExists(r *web.Request, code string) (bool, error) {
 	return db.SelectOne[bool](r, "select exists(select 1 from stations where code=? and active)", code)
 }
 
-func hasTrainOverlap(r *web.Request, train string, departs, arrives time.Time, excludeID int64) (bool, error) {
+func hasTrainOverlap(ctx context.Context, train string, departs, arrives time.Time, excludeID int64) (bool, error) {
 	return db.SelectOne[bool](
-		r,
+		ctx,
 		`select exists(
 			select 1 from schedules
 			where lower(train)=lower(?)
@@ -492,16 +519,20 @@ func StoreSchedule(r *web.Request) *web.Response {
 		return flashError(r, "Stasiun asal atau tujuan tidak ditemukan atau sedang nonaktif.")
 	}
 
-	overlap, err := hasTrainOverlap(r, train, departs, arrives, 0)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if overlap {
-		return flashError(r, "Kereta tersebut sudah memiliki jadwal lain yang bertumpang tindih.")
-	}
+	var overlap bool
+	detail, _ := json.Marshal(map[string]any{"train": train, "origin": origin, "destination": destination, "fare": input.Fare, "seats": input.Seats})
 
-	var createdID int64
 	err = db.Transaction(r, func(ctx context.Context) error {
+		if _, err := db.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended('schedule:' || lower(?), 0))", train); err != nil {
+			return err
+		}
+
+		var err error
+		overlap, err = hasTrainOverlap(ctx, train, departs, arrives, 0)
+		if err != nil || overlap {
+			return err
+		}
+
 		id, err := db.SelectOne[int64](
 			ctx,
 			`insert into schedules(train,origin,destination,departs,arrives,fare)
@@ -517,9 +548,8 @@ func StoreSchedule(r *web.Request) *web.Response {
 		if err != nil {
 			return err
 		}
-		createdID = id
 
-		_, err = db.Exec(
+		if _, err = db.Exec(
 			ctx,
 			`insert into schedule_seats(schedule_id,label)
              select ?,
@@ -527,16 +557,18 @@ func StoreSchedule(r *web.Request) *web.Response {
              from generate_series(1,?::int) as n`,
 			id,
 			input.Seats,
-		)
+		); err != nil {
+			return err
+		}
 
-		return err
+		return writeSystemAudit(ctx, actor.ID, "SCHEDULE", strconv.FormatInt(id, 10), "CREATE", string(detail))
 	})
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	detail, _ := json.Marshal(map[string]any{"train": train, "origin": origin, "destination": destination, "fare": input.Fare, "seats": input.Seats})
-	_ = writeSystemAudit(r, actor.ID, "SCHEDULE", strconv.FormatInt(createdID, 10), "CREATE", string(detail))
+	if overlap {
+		return flashError(r, "Kereta tersebut sudah memiliki jadwal lain yang bertumpang tindih.")
+	}
 
 	return flashNotice(r, "Jadwal dan kursi berhasil ditambahkan.")
 }
@@ -612,37 +644,69 @@ func UpdateSchedule(r *web.Request) *web.Response {
 		return flashError(r, "Stasiun asal atau tujuan tidak ditemukan atau sedang nonaktif.")
 	}
 
-	overlap, err := hasTrainOverlap(r, train, departs, arrives, id)
+	var lockedByReservation bool
+	var overlap bool
+	var notFound bool
+	detail, _ := json.Marshal(map[string]any{"train": train, "origin": origin, "destination": destination, "fare": input.Fare})
+
+	err = db.Transaction(r, func(ctx context.Context) error {
+		if _, err := db.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended('schedule:' || lower(?), 0))", train); err != nil {
+			return err
+		}
+
+		exists, err := db.SelectOne[bool](ctx, "select exists(select 1 from schedules where id=? for update)", id)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			notFound = true
+			return nil
+		}
+
+		reservations, err := db.SelectOne[int64](ctx, "select count(*) from reservations where schedule_id=?", id)
+		if err != nil {
+			return err
+		}
+		if reservations > 0 {
+			lockedByReservation = true
+			return nil
+		}
+
+		overlap, err = hasTrainOverlap(ctx, train, departs, arrives, id)
+		if err != nil || overlap {
+			return err
+		}
+
+		if _, err := db.Exec(
+			ctx,
+			`update schedules
+             set train=?,origin=?,destination=?,departs=?,arrives=?,fare=?
+             where id=?`,
+			train,
+			origin,
+			destination,
+			departs,
+			arrives,
+			input.Fare,
+			id,
+		); err != nil {
+			return err
+		}
+
+		return writeSystemAudit(ctx, actor.ID, "SCHEDULE", strconv.FormatInt(id, 10), "UPDATE", string(detail))
+	})
 	if err != nil {
 		return web.Fail(err)
+	}
+	if notFound {
+		return flashError(r, "Jadwal tidak ditemukan.")
+	}
+	if lockedByReservation {
+		return flashError(r, "Jadwal yang sudah memiliki reservasi tidak dapat diubah agar histori transaksi tetap terjaga.")
 	}
 	if overlap {
 		return flashError(r, "Kereta tersebut sudah memiliki jadwal lain yang bertumpang tindih.")
 	}
-
-	result, err := db.Exec(
-		r,
-		`update schedules
-         set train=?,origin=?,destination=?,departs=?,arrives=?,fare=?
-         where id=?`,
-		train,
-		origin,
-		destination,
-		departs,
-		arrives,
-		input.Fare,
-		id,
-	)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return flashError(r, "Jadwal tidak ditemukan.")
-	}
-
-	detail, _ := json.Marshal(map[string]any{"train": train, "origin": origin, "destination": destination, "fare": input.Fare})
-	_ = writeSystemAudit(r, actor.ID, "SCHEDULE", strconv.FormatInt(id, 10), "UPDATE", string(detail))
 
 	return flashNotice(r, "Jadwal berhasil diperbarui. Kursi tidak berubah.")
 }

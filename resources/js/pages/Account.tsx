@@ -14,6 +14,7 @@ type Props = {
     name?: string;
     email?: string;
     token?: string;
+    next?: string;
 };
 
 const titles: Record<Mode, string> = {
@@ -119,14 +120,17 @@ function InputField({
     );
 }
 
-export default function Account({ mode, name, email, token }: Props) {
-    const flash = usePage().flash;
+export default function Account({ mode, name, email, token, next }: Props) {
+    const page = usePage<{ auth?: { role?: string; admin?: boolean; operator?: boolean; inspector?: boolean } }>();
+    const flash = page.flash;
+    const auth = page.props.auth;
     const notice = flash?.notice;
     const error = typeof flash?.error === 'string' ? flash.error : undefined;
 
     const profile = mode === 'profile';
     const newPassword = mode === 'register' || mode === 'reset';
     const isAuthTab = mode === 'login' || mode === 'register';
+    const nextQuery = next ? `?next=${encodeURIComponent(next)}` : '';
 
     return (
         <RailShell signed={profile}>
@@ -160,6 +164,7 @@ export default function Account({ mode, name, email, token }: Props) {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-3">
+                                {auth?.role && <Badge variant={auth.admin ? 'default' : 'info'}>{auth.role}</Badge>}
                                 <Badge variant="success">
                                     <ShieldCheck aria-hidden="true" />
                                     Akun aktif
@@ -173,6 +178,27 @@ export default function Account({ mode, name, email, token }: Props) {
                                     )}
                                 </Form>
                             </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                            <Link href="/#reservasi" className={secondary}>
+                                Tiket &amp; Reservasi Saya
+                            </Link>
+                            {auth?.admin && (
+                                <Link href="/admin" className={secondary}>
+                                    Dashboard Administrator
+                                </Link>
+                            )}
+                            {(auth?.admin || auth?.operator) && (
+                                <Link href="/admin/data" className={secondary}>
+                                    Manajemen Data Operasional
+                                </Link>
+                            )}
+                            {auth?.inspector && (
+                                <Link href="/#inspeksi" className={secondary}>
+                                    Pemeriksaan Tiket
+                                </Link>
+                            )}
                         </div>
 
                         <Form key={mode} action={actions.profile} method="post" className="space-y-4">
@@ -285,7 +311,7 @@ export default function Account({ mode, name, email, token }: Props) {
                                 className="grid grid-cols-2 border-b border-border"
                             >
                                 <Link
-                                    href="/login"
+                                    href={`/login${nextQuery}`}
                                     aria-current={mode === 'login' ? 'page' : undefined}
                                     className={`flex min-h-12 items-center justify-center border-b-2 text-sm font-semibold transition-colors duration-100 ${
                                         mode === 'login'
@@ -296,7 +322,7 @@ export default function Account({ mode, name, email, token }: Props) {
                                     Masuk
                                 </Link>
                                 <Link
-                                    href="/register"
+                                    href={`/register${nextQuery}`}
                                     aria-current={mode === 'register' ? 'page' : undefined}
                                     className={`flex min-h-12 items-center justify-center border-b-2 text-sm font-semibold transition-colors duration-100 ${
                                         mode === 'register'
@@ -312,6 +338,7 @@ export default function Account({ mode, name, email, token }: Props) {
                         <Form key={mode} action={actions[mode]} method="post" className="grid gap-4 p-5 sm:p-6">
                             {({ errors, processing }) => (
                                 <>
+                                    {isAuthTab && next && <input type="hidden" name="next" value={next} />}
                                     {mode === 'register' && (
                                         <InputField
                                             name="name"

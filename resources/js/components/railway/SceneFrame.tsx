@@ -27,18 +27,75 @@ export function useReducedMotion() {
     return reduced;
 }
 
+export function RailwayBackdropFallback({
+    message = 'Visual 3D tidak aktif. Pencarian dan pemilihan kursi tetap tersedia dalam tampilan 2D.',
+    subtle = false,
+}: {
+    message?: string;
+    subtle?: boolean;
+}) {
+    return (
+        <div
+            className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-primary text-center text-sm text-primary-foreground"
+            role="status"
+        >
+            <img
+                src="/images/railway/sky.webp"
+                alt=""
+                width={1820}
+                height={864}
+                aria-hidden="true"
+                decoding="async"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+            />
+            <img
+                src="/images/railway/landscape.webp"
+                alt=""
+                width={1914}
+                height={820}
+                aria-hidden="true"
+                decoding="async"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[82%] w-full object-cover object-bottom"
+            />
+            <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-primary/80 via-primary/35 to-transparent"
+            />
+            {!subtle && (
+                <div className="relative z-10 flex max-w-md flex-col items-center gap-2 rounded-xl border border-primary-foreground/20 bg-primary/85 px-5 py-4">
+                    <div
+                        aria-hidden="true"
+                        className="flex items-center gap-2 font-mono text-xs text-primary-container-foreground uppercase"
+                    >
+                        <span className="h-0.5 w-8 bg-primary-foreground/60" />
+                        <span>RailSync 2D</span>
+                        <span className="h-0.5 w-8 bg-secondary-container" />
+                    </div>
+                    <p className="text-xs text-primary-foreground/95 sm:text-sm">{message}</p>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function SceneFrame({
     children,
     label,
     heightClass = 'h-[320px] sm:h-[420px]',
+    fallback,
+    loadingFallback,
+    variant = 'default',
 }: {
     children: ReactNode;
     label: string;
     heightClass?: string;
+    fallback?: ReactNode;
+    loadingFallback?: ReactNode;
+    variant?: 'default' | 'scenic';
 }) {
     const container = useRef<HTMLDivElement>(null);
     const [visible, setVisible] = useState(false);
-    const [supported, setSupported] = useState(false);
+    const [supported, setSupported] = useState<boolean | null>(null);
 
     useEffect(() => {
         const canvas = document.createElement('canvas');
@@ -64,39 +121,50 @@ export default function SceneFrame({
         };
     }, []);
 
-    const fallback = (
-        <div
-            className="flex h-full flex-col items-center justify-center gap-3 bg-muted p-6 text-center text-sm text-muted-foreground"
-            role="status"
-        >
-            <div aria-hidden="true" className="flex items-center gap-2 text-xs font-mono uppercase text-primary">
-                <span className="h-0.5 w-8 bg-primary" />
-                <span>RailSync 2D</span>
-                <span className="h-0.5 w-8 bg-secondary-container" />
+    const defaultFallback =
+        variant === 'scenic' ? (
+            <RailwayBackdropFallback />
+        ) : (
+            <div
+                className="flex h-full flex-col items-center justify-center gap-3 bg-muted p-6 text-center text-sm text-muted-foreground"
+                role="status"
+            >
+                <div aria-hidden="true" className="flex items-center gap-2 font-mono text-xs text-primary uppercase">
+                    <span className="h-0.5 w-8 bg-primary" />
+                    <span>RailSync 2D</span>
+                    <span className="h-0.5 w-8 bg-secondary-container" />
+                </div>
+                <p className="max-w-md">
+                    Visual 3D tidak aktif. Pencarian dan pemilihan kursi tetap tersedia dalam tampilan 2D.
+                </p>
             </div>
-            <p className="max-w-md">
-                Visual 3D tidak aktif. Pencarian dan pemilihan kursi tetap tersedia dalam tampilan 2D.
-            </p>
-        </div>
-    );
+        );
 
-    const loading = (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted p-6 text-center text-sm text-muted-foreground">
-            <span aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-container">
-                <span className="block h-full w-1/2 bg-primary" />
-            </span>
-            <p>Memuat visual 3D…</p>
-        </div>
-    );
+    const defaultLoading =
+        variant === 'scenic' ? (
+            <RailwayBackdropFallback subtle />
+        ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted p-6 text-center text-sm text-muted-foreground">
+                <span aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded-full bg-surface-container">
+                    <span className="block h-full w-1/2 bg-primary" />
+                </span>
+                <p>Memuat visual 3D…</p>
+            </div>
+        );
+
+    const resolvedFallback = fallback ?? defaultFallback;
+    const resolvedLoading = loadingFallback ?? defaultLoading;
 
     return (
         <div ref={container} aria-label={label} className={`${heightClass} overflow-hidden bg-muted`}>
-            {supported && visible ? (
-                <SceneBoundary fallback={fallback}>
-                    <Suspense fallback={loading}>{children}</Suspense>
+            {supported === false ? (
+                resolvedFallback
+            ) : supported && visible ? (
+                <SceneBoundary fallback={resolvedFallback}>
+                    <Suspense fallback={resolvedLoading}>{children}</Suspense>
                 </SceneBoundary>
             ) : (
-                fallback
+                resolvedLoading
             )}
         </div>
     );

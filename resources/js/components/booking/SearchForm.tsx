@@ -3,8 +3,8 @@ import { ArrowLeftRight, MapPin, Search, TrainFront } from 'lucide-react';
 import { useState } from 'react';
 
 import { primary } from '@/components/RailShell';
-import { NativeSelect } from '@/components/ui/native-select';
 import { inputStyles } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import type { Filters, Station } from './types';
 
 const label = 'mb-1.5 block text-xs font-semibold text-foreground';
@@ -40,11 +40,11 @@ export default function SearchForm({
     );
 
     return (
-        <Form action="/" method="get" className="grid gap-4 lg:grid-cols-[1fr_auto_1fr] lg:items-end">
+        <Form action="/" method="get" className="grid grid-cols-1 items-end gap-4 md:grid-cols-12">
             {({ processing }) => (
                 <>
-                    <label>
-                        <span className={label}>Stasiun asal</span>
+                    <label className="md:col-span-5">
+                        <span className={label}>Stasiun Asal</span>
                         <NativeSelect
                             name="origin"
                             value={origin}
@@ -55,17 +55,19 @@ export default function SearchForm({
                         </NativeSelect>
                     </label>
 
-                    <button
-                        type="button"
-                        onClick={swap}
-                        aria-label="Tukar stasiun asal dan tujuan"
-                        className="mx-auto flex size-11 items-center justify-center rounded-full border border-border bg-card text-primary transition-colors duration-100 hover:bg-muted lg:mb-0"
-                    >
-                        <ArrowLeftRight aria-hidden="true" className="size-4" />
-                    </button>
+                    <div className="flex justify-center md:col-span-2">
+                        <button
+                            type="button"
+                            onClick={swap}
+                            aria-label="Tukar stasiun asal dan tujuan"
+                            className="inline-flex size-11 items-center justify-center rounded-full border border-border bg-muted text-primary transition-colors duration-100 hover:bg-accent"
+                        >
+                            <ArrowLeftRight aria-hidden="true" className="size-4" />
+                        </button>
+                    </div>
 
-                    <label>
-                        <span className={label}>Stasiun tujuan</span>
+                    <label className="md:col-span-5">
+                        <span className={label}>Stasiun Tujuan</span>
                         <NativeSelect
                             name="destination"
                             value={destination}
@@ -76,31 +78,36 @@ export default function SearchForm({
                         </NativeSelect>
                     </label>
 
-                    <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end lg:col-span-3">
-                        <label>
-                            <span className={label}>Tanggal berangkat</span>
-                            <input type="date" name="date" defaultValue={filters.date} className={inputStyles} />
-                        </label>
+                    <label className="md:col-span-4">
+                        <span className={label}>Tanggal Berangkat</span>
+                        <input
+                            type="date"
+                            name="date"
+                            defaultValue={filters.date}
+                            className={`${inputStyles} tabular-nums`}
+                        />
+                    </label>
 
-                        <label>
-                            <span className={label}>Penumpang</span>
-                            <NativeSelect name="count" defaultValue={String(filters.count)}>
-                                {Array.from({ length: maximum }, (_, i) => i + 1).map((n) => (
-                                    <option key={n} value={n}>
-                                        {n} penumpang
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                        </label>
+                    <label className="md:col-span-4">
+                        <span className={label}>Penumpang</span>
+                        <NativeSelect name="count" defaultValue={String(filters.count)} className="tabular-nums">
+                            {Array.from({ length: maximum }, (_, i) => i + 1).map((n) => (
+                                <option key={n} value={n}>
+                                    {n} Penumpang
+                                </option>
+                            ))}
+                        </NativeSelect>
+                    </label>
 
-                        <button className={`${primary} gap-2 sm:min-w-44`} disabled={processing || invalidRoute}>
+                    <div className="md:col-span-4">
+                        <button className={`${primary} w-full gap-2`} disabled={processing || invalidRoute}>
                             <Search aria-hidden="true" />
-                            {processing ? 'Mencari…' : 'Cari kereta'}
+                            {processing ? 'Mencari…' : 'Cari Kereta'}
                         </button>
                     </div>
 
                     {invalidRoute && (
-                        <p role="alert" className="text-sm text-destructive lg:col-span-3">
+                        <p role="alert" className="text-sm font-medium text-destructive md:col-span-12">
                             Stasiun asal dan tujuan harus berbeda.
                         </p>
                     )}

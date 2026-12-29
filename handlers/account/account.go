@@ -2,6 +2,7 @@ package account
 
 import (
 	"net/http"
+	"strings"
 
 	"app/models"
 
@@ -14,9 +15,28 @@ import (
 	"go.laravel.com/web"
 )
 
+func safeNext(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || !strings.HasPrefix(v, "/") || strings.HasPrefix(v, "//") || strings.HasPrefix(v, "/\\") {
+		return ""
+	}
+	return v
+}
+
+func accountActive(r *web.Request, userID int64) (bool, error) {
+	return db.SelectOne[bool](
+		r,
+		"select coalesce((select active from rail_account_status where user_id=?), true)",
+		userID,
+	)
+}
+
 func Page(mode string) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
 		props := inertia.Props{"mode": mode}
+		if next := safeNext(r.URL.Query().Get("next")); next != "" {
+			props["next"] = next
+		}
 		if mode == "reset" {
 			props["token"] = r.PathValue("token")
 			props["email"] = r.URL.Query().Get("email")
@@ -34,6 +54,7 @@ func Register(r *web.Request) *web.Response {
 		Name     string `json:"name"`
 		Email    string `json:"email" transform:"lowercase"`
 		Password string `json:"password"`
+		Next     string `json:"next"`
 	}
 	err := r.ValidateInto(&input,
 		rule.Field(&input.Name, rule.Required, rule.Max(255)),
@@ -57,6 +78,9 @@ func Register(r *web.Request) *web.Response {
 	if err := auth.Login(r, &user, false); err != nil {
 		return web.Fail(err)
 	}
+	if next := safeNext(input.Next); next != "" {
+		return web.Redirect(next)
+	}
 	return web.Redirect("/account")
 }
 
@@ -64,6 +88,7 @@ func Login(r *web.Request) *web.Response {
 	var input struct {
 		Email    string `json:"email" transform:"lowercase"`
 		Password string `json:"password"`
+		Next     string `json:"next"`
 	}
 	err := r.ValidateInto(&input,
 		rule.Field(&input.Email, rule.Required, rule.Email),
@@ -76,11 +101,7 @@ func Login(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if user := models.CurrentUser(r); user != nil {
-		active, err := db.SelectOne[bool](
-			r,
-			"select coalesce((select active from rail_account_status where user_id=?), true)",
-			user.ID,
-		)
+		active, err := accountActive(r, user.ID)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -89,6 +110,9 @@ func Login(r *web.Request) *web.Response {
 			inertia.Flash(r, "error", "Akun Anda sedang dinonaktifkan oleh administrator.")
 			return web.Redirect("/login")
 		}
+	}
+	if next := safeNext(input.Next); next != "" {
+		return web.Redirect(next)
 	}
 	return auth.RedirectIntendedRoute("dashboard")
 }
@@ -101,14 +125,24 @@ func Logout(r *web.Request) *web.Response {
 }
 
 func UpdateName(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+	active, err := accountActive(r, user.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !active {
+		_ = auth.Logout(r)
+		return web.Abort(http.StatusForbidden)
+	}
+
 	var input struct {
 		Name string `json:"name"`
 	}
 	if err := r.ValidateInto(&input, rule.Field(&input.Name, rule.Required, rule.Max(255))); err != nil {
 		return web.Fail(err)
 	}
-	_, err := db.Exec(r, "update users set name=?, updated_at=current_timestamp where id=?",
-		input.Name, models.CurrentUser(r).ID)
+	_, err = db.Exec(r, "update users set name=?, updated_at=current_timestamp where id=?",
+		input.Name, user.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -117,11 +151,21 @@ func UpdateName(r *web.Request) *web.Response {
 }
 
 func ChangePassword(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+	active, err := accountActive(r, user.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !active {
+		_ = auth.Logout(r)
+		return web.Abort(http.StatusForbidden)
+	}
+
 	var input struct {
 		Current  string `json:"current_password"`
 		Password string `json:"password"`
 	}
-	err := r.ValidateInto(&input,
+	err = r.ValidateInto(&input,
 		rule.Field(&input.Current, rule.Required, auth.CurrentPassword),
 		rule.Field(&input.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
 	)

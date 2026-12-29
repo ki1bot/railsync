@@ -2,7 +2,9 @@
 *.md
 *.txt
 
-/design-references
+/design-references/
+/public/images/
+/public/models/
 
 .DS_Store
 Thumbs.db
@@ -14,7 +16,7 @@ Thumbs.db
 /.codex/
 /.cursor/
 /.idea/
-/.nova/
+/nova/
 /.vite/
 /.vscode/
 /.zed/

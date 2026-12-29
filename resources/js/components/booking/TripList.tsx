@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Armchair } from 'lucide-react';
+import { AlertTriangle, Armchair, TrainFront } from 'lucide-react';
 import { useState } from 'react';
 
 import { money, panel, primary, secondary } from '@/components/RailShell';
@@ -13,6 +13,17 @@ function splitTime(value: string) {
     const parts = value.split(' ');
 
     return { date: parts.slice(0, 3).join(' '), time: parts.slice(3).join(' ') };
+}
+
+function durationLabel(departure: string, arrival: string) {
+    const start = Date.parse(departure);
+    const end = Date.parse(arrival);
+    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return null;
+    const mins = Math.round((end - start) / 60000);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+
+    return h > 0 ? `${h}j ${m}m` : `${m}m`;
 }
 
 function formatDate(value: string) {
@@ -38,38 +49,47 @@ export default function TripList({
     const name = (code: string) => stations.find((s) => s.code === code)?.name ?? code;
     const heading =
         filters.origin && filters.destination
-            ? `${name(filters.origin)} → ${name(filters.destination)}`
+            ? `${name(filters.origin)} (${filters.origin}) → ${name(filters.destination)} (${filters.destination})`
             : filters.origin
-              ? `Dari ${name(filters.origin)}`
+              ? `Dari ${name(filters.origin)} (${filters.origin})`
               : filters.destination
-                ? `Ke ${name(filters.destination)}`
-                : 'Semua jadwal tersedia';
+                ? `Ke ${name(filters.destination)} (${filters.destination})`
+                : 'Semua Jadwal Tersedia';
     const date = formatDate(filters.date);
+
+    const hasFilter = Boolean(filters.origin || filters.destination || filters.date || filters.count > 1);
 
     return (
         <section aria-labelledby="jadwal" className="space-y-4 print:hidden">
-            <div className={`${panel} flex flex-wrap items-end justify-between gap-4 bg-muted p-4 sm:p-6`}>
+            <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-muted p-5 md:flex-row md:items-center">
                 <div>
-                    <h2 id="jadwal" className="font-heading text-title-lg text-xl font-semibold">
+                    <h2 id="jadwal" className="font-heading text-2xl font-semibold text-foreground">
                         {heading}
                     </h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                         {date ? `${date} · ` : ''}
-                        {filters.count} penumpang · {trips.length} jadwal tersedia
+                        {filters.count} Penumpang · {trips.length} Jadwal Tersedia
                     </p>
                 </div>
 
-                <label className="w-full sm:w-56">
-                    <span className="mb-1.5 block text-xs font-semibold">Urutkan</span>
-                    <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)}>
-                        <option value="departure">Berangkat paling awal</option>
-                        <option value="price">Harga terendah</option>
-                    </NativeSelect>
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                    {hasFilter && (
+                        <Link href="/" className={secondary}>
+                            Reset filter
+                        </Link>
+                    )}
+                    <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                        <span className="shrink-0">Urutkan:</span>
+                        <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)} className="w-48 bg-card">
+                            <option value="departure">Berangkat Paling Awal</option>
+                            <option value="price">Tarif Terendah</option>
+                        </NativeSelect>
+                    </label>
+                </div>
             </div>
 
             {!trips.length && (
-                <div className={`${panel} p-8 text-center`}>
+                <div className={`${panel} rounded-xl p-8 text-center`}>
                     <p className="font-heading text-lg font-semibold">Belum ada jadwal yang sesuai</p>
                     <p className="mt-1 text-sm text-muted-foreground">
                         Coba ubah tanggal, rute, atau kurangi jumlah penumpang.
@@ -77,66 +97,86 @@ export default function TripList({
                 </div>
             )}
 
-            {sorted.map((t) => {
-                const dep = splitTime(t.departure);
-                const arr = splitTime(t.arrival);
-                const isSelected = selected === t.id;
-                const href = `/?${new URLSearchParams({
-                    ...filters,
-                    count: String(filters.count),
-                    trip: String(t.id),
-                })}#kursi`;
+            <div className="space-y-3">
+                {sorted.map((t) => {
+                    const dep = splitTime(t.departure);
+                    const arr = splitTime(t.arrival);
+                    const duration = durationLabel(t.departure, t.arrival);
+                    const isSelected = selected === t.id;
+                    const isLow = t.free <= LOW_STOCK;
+                    const href = `/?${new URLSearchParams({
+                        ...filters,
+                        count: String(filters.count),
+                        trip: String(t.id),
+                    })}#kursi`;
 
-                return (
-                    <article
-                        key={t.id}
-                        aria-current={isSelected ? 'true' : undefined}
-                        className={`${panel} grid gap-4 p-4 sm:p-5 lg:grid-cols-[1.1fr_1.6fr_auto] lg:items-center ${
-                            isSelected ? 'border-primary ring-1 ring-primary' : ''
-                        }`}
-                    >
-                        <div>
-                            <h3 className="font-heading text-lg font-semibold">{t.train}</h3>
-                            <p className="mt-1 text-xs text-muted-foreground">{dep.date}</p>
-                        </div>
+                    return (
+                        <article
+                            key={t.id}
+                            aria-current={isSelected ? 'true' : undefined}
+                            className={`grid grid-cols-1 items-center gap-5 rounded-xl border bg-card p-5 transition-colors duration-100 md:grid-cols-12 ${
+                                isSelected
+                                    ? 'border-primary ring-1 ring-primary'
+                                    : 'border-border hover:border-primary/50'
+                            }`}
+                        >
+                            <div className="space-y-1 md:col-span-4">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h3 className="font-heading text-lg font-semibold text-foreground">{t.train}</h3>
+                                    <span className="rounded bg-surface-container px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                                        KA #{t.id}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-muted-foreground">{dep.date}</p>
+                            </div>
 
-                        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                            <div>
-                                <p className="font-heading text-2xl font-semibold tabular-nums">{dep.time}</p>
-                                <p className="font-mono text-xs text-muted-foreground">
-                                    {t.origin} · {name(t.origin)}
-                                </p>
-                            </div>
-                            <span
-                                aria-hidden="true"
-                                className="h-px w-10 border-t border-dashed border-border sm:w-20"
-                            />
-                            <div className="text-right sm:text-left">
-                                <p className="font-heading text-2xl font-semibold tabular-nums">{arr.time}</p>
-                                <p className="font-mono text-xs text-muted-foreground">
-                                    {t.destination} · {name(t.destination)}
-                                </p>
-                            </div>
-                        </div>
+                            <div className="flex items-center justify-between gap-4 md:col-span-4">
+                                <div>
+                                    <p className="font-heading text-xl font-bold text-foreground tabular-nums">
+                                        {dep.time}
+                                    </p>
+                                    <p className="font-mono text-xs text-muted-foreground">{t.origin} · WIB</p>
+                                </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-border pt-4 lg:grid lg:justify-items-end lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
-                            <div className="lg:text-right">
-                                <p className="font-mono text-xl font-semibold text-primary tabular-nums">
-                                    {money.format(t.fare)}
-                                </p>
-                                <p className="text-xs text-muted-foreground">per penumpang</p>
+                                <div className="flex flex-1 flex-col items-center gap-1">
+                                    {duration && (
+                                        <span className="text-xs text-muted-foreground tabular-nums">{duration}</span>
+                                    )}
+                                    <div className="relative flex w-full justify-center border-t border-dashed border-border">
+                                        <TrainFront
+                                            aria-hidden="true"
+                                            className="-mt-2 size-4 bg-card px-0.5 text-primary"
+                                        />
+                                    </div>
+                                    <span className="text-[11px] text-muted-foreground">Langsung</span>
+                                </div>
+
+                                <div className="text-right">
+                                    <p className="font-heading text-xl font-bold text-foreground tabular-nums">
+                                        {arr.time}
+                                    </p>
+                                    <p className="font-mono text-xs text-muted-foreground">{t.destination} · WIB</p>
+                                </div>
                             </div>
-                            <Badge variant={t.free <= LOW_STOCK ? 'warning' : 'success'}>
-                                <Armchair aria-hidden="true" />
-                                Tersisa {t.free} kursi
-                            </Badge>
-                            <Link className={isSelected ? secondary : primary} href={href}>
-                                {isSelected ? 'Dipilih' : 'Pilih kursi'}
-                            </Link>
-                        </div>
-                    </article>
-                );
-            })}
+
+                            <div className="flex items-center justify-between gap-4 border-t border-dashed border-border pt-4 md:col-span-4 md:justify-end md:border-t-0 md:border-l md:pt-0 md:pl-5">
+                                <div className="flex flex-col gap-1 md:items-end">
+                                    <p className="font-mono text-xl font-bold text-primary tabular-nums">
+                                        {money.format(t.fare)}
+                                    </p>
+                                    <Badge variant={isLow ? 'warning' : 'success'} className="rounded-full">
+                                        {isLow ? <AlertTriangle aria-hidden="true" /> : <Armchair aria-hidden="true" />}
+                                        Tersisa {t.free} kursi
+                                    </Badge>
+                                </div>
+                                <Link className={isSelected ? secondary : primary} href={href}>
+                                    {isSelected ? 'Dipilih' : 'Pilih Kursi'}
+                                </Link>
+                            </div>
+                        </article>
+                    );
+                })}
+            </div>
         </section>
     );
 }

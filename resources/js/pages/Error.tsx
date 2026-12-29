@@ -1,5 +1,5 @@
-import { Head, Link } from '@inertiajs/react';
-import { AlertTriangle, Home, MapPinOff, ServerCrash, ShieldAlert, Ticket } from 'lucide-react';
+import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { AlertTriangle, Home, LogOut, MapPinOff, ServerCrash, ShieldAlert, Ticket } from 'lucide-react';
 
 import { panel, primary, RailShell, secondary } from '@/components/RailShell';
 import { Badge } from '@/components/ui/badge';
@@ -62,6 +62,7 @@ export default function Error({
         message: string;
     };
 }) {
+    const signed = usePage<{ auth?: { signed?: boolean } }>().props.auth?.signed ?? false;
     const info = catalog[error.status] ?? {
         tag: `HTTP ${error.status}`,
         title: 'Permintaan tidak dapat diproses',
@@ -99,9 +100,18 @@ export default function Error({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-center gap-3 border-t border-dashed border-border pt-5">
-                        {error.status === 403 ? (
-                            <Link href="/account" className={secondary}>
-                                Kelola akun / masuk ulang
+                        {error.status === 403 && signed ? (
+                            <Form action="/logout" method="post">
+                                {({ processing }) => (
+                                    <button disabled={processing} className={`${secondary} gap-2`}>
+                                        <LogOut aria-hidden="true" />
+                                        {processing ? 'Keluar…' : 'Keluar & ganti akun'}
+                                    </button>
+                                )}
+                            </Form>
+                        ) : error.status === 403 ? (
+                            <Link href="/login" className={secondary}>
+                                Masuk akun lain
                             </Link>
                         ) : (
                             <Link href="/#reservasi" className={`${secondary} gap-2`}>
