@@ -1,6 +1,18 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { Building2, CalendarClock, ClockAlert, RefreshCw, Users } from 'lucide-react';
 import { useState } from 'react';
-import { Errors, field, money, panel, primary, secondary, RailShell } from '@/components/RailShell';
+
+import { Errors, field, money, Notice, panel, primary, RailShell, secondary } from '@/components/RailShell';
+import { Badge } from '@/components/ui/badge';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { NativeSelect } from '@/components/ui/native-select';
 
 type Station = {
     code: string;
@@ -65,6 +77,8 @@ type ScheduleForm = {
     seats: string;
 };
 
+type Tab = 'schedules' | 'stations' | 'reservations' | 'users';
+
 const emptySchedule: ScheduleForm = {
     train: '',
     origin: '',
@@ -75,65 +89,73 @@ const emptySchedule: ScheduleForm = {
     seats: '32',
 };
 
-function Flash({ notice, error }: { notice?: string; error?: string }) {
-    return (
-        <>
-            {error && <Errors errors={{ error }} />}
-            {notice && (
-                <p
-                    role="status"
-                    className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-                >
-                    {notice}
-                </p>
-            )}
-        </>
-    );
-}
+const reservationBadge: Record<string, 'warning' | 'success' | 'destructive' | 'secondary'> = {
+    PENDING_PAYMENT: 'warning',
+    CONFIRMED: 'success',
+    EXPIRED: 'destructive',
+    CANCELLED: 'destructive',
+};
 
 export default function AdminData(p: Props) {
     const flash = usePage().flash as { notice?: string; error?: string } | undefined;
-    const [editing, setEditing] = useState<number | null>(null);
+    const [tab, setTab] = useState<Tab>('schedules');
+    const [editingSchedule, setEditingSchedule] = useState<number | null>(null);
     const [schedule, setSchedule] = useState<ScheduleForm>(emptySchedule);
+    const [editingStation, setEditingStation] = useState<string | null>(null);
     const [station, setStation] = useState({ code: '', name: '', timezone: 'Asia/Jakarta' });
     const [stationQuery, setStationQuery] = useState('');
     const [scheduleQuery, setScheduleQuery] = useState('');
     const [userQuery, setUserQuery] = useState('');
     const [reservationFilter, setReservationFilter] = useState('');
+    const [confirmDelete, setConfirmDelete] = useState<{ action: string; title: string; description: string } | null>(
+        null,
+    );
 
     function updateSchedule(key: keyof ScheduleForm, value: string) {
         setSchedule((current) => ({ ...current, [key]: value }));
     }
 
-    function editSchedule(schedule: Schedule) {
-        setEditing(schedule.id);
+    function editSchedule(item: Schedule) {
+        setEditingSchedule(item.id);
         setSchedule({
-            train: schedule.train,
-            origin: schedule.origin,
-            destination: schedule.destination,
-            departs: schedule.departs_local,
-            arrives: schedule.arrives_local,
-            fare: String(schedule.fare),
-            seats: String(schedule.seats),
+            train: item.train,
+            origin: item.origin,
+            destination: item.destination,
+            departs: item.departs_local,
+            arrives: item.arrives_local,
+            fare: String(item.fare),
+            seats: String(item.seats),
         });
     }
 
     function resetSchedule() {
-        setEditing(null);
+        setEditingSchedule(null);
         setSchedule(emptySchedule);
     }
 
-    const scheduleAction = editing ? `/admin/schedules/${editing}/update` : '/admin/schedules';
+    function editStation(item: Station) {
+        setEditingStation(item.code);
+        setStation({ code: item.code, name: item.name, timezone: item.timezone });
+    }
 
+    function resetStation() {
+        setEditingStation(null);
+        setStation({ code: '', name: '', timezone: 'Asia/Jakarta' });
+    }
+
+    const scheduleAction = editingSchedule ? `/admin/schedules/${editingSchedule}/update` : '/admin/schedules';
+    const stationAction = editingStation ? `/admin/stations/${editingStation}/update` : '/admin/stations';
     const activeStations = p.stations.filter((item) => item.active !== false);
 
     const filteredStations = p.stations.filter((item) => {
         const q = stationQuery.trim().toLowerCase();
+
         return !q || item.code.toLowerCase().includes(q) || item.name.toLowerCase().includes(q);
     });
 
     const filteredSchedules = p.schedules.filter((item) => {
         const q = scheduleQuery.trim().toLowerCase();
+
         return (
             !q ||
             item.train.toLowerCase().includes(q) ||
@@ -144,6 +166,7 @@ export default function AdminData(p: Props) {
 
     const filteredUsers = p.users.filter((item) => {
         const q = userQuery.trim().toLowerCase();
+
         return (
             !q ||
             item.name.toLowerCase().includes(q) ||
@@ -156,426 +179,616 @@ export default function AdminData(p: Props) {
         (item) => !reservationFilter || item.status === reservationFilter,
     );
 
+    const tabs: { id: Tab; label: string; count: number; icon: typeof CalendarClock }[] = [
+        { id: 'schedules', label: 'Jadwal & tarif', count: p.schedules.length, icon: CalendarClock },
+        { id: 'stations', label: 'Stasiun', count: p.stations.length, icon: Building2 },
+        { id: 'reservations', label: 'Reservasi & kedaluwarsa', count: p.reservations.length, icon: ClockAlert },
+        ...(p.is_admin
+            ? [{ id: 'users' as const, label: 'Pengguna & peran', count: p.users.length, icon: Users }]
+            : []),
+    ];
+
     return (
         <RailShell signed admin={p.is_admin} operator={!p.is_admin}>
-            <Head title="Data operasional" />
+            <Head title="Manajemen data operasional" />
 
             <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
-                        <h1 className="text-3xl font-semibold tracking-tight">Data operasional</h1>
-                        <p className="mt-1 text-sm text-slate-600">
+                        <div className="flex items-center gap-2">
+                            <h1 className="font-heading text-headline-mobile font-bold sm:text-headline">
+                                Manajemen data operasional
+                            </h1>
+                            <Badge variant={p.is_admin ? 'default' : 'info'}>{p.is_admin ? 'ADMIN' : 'OPERATOR'}</Badge>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">
                             {p.is_admin
-                                ? 'Kelola stasiun, jadwal, peran pengguna, dan reservasi terakhir.'
-                                : 'Kelola stasiun, jadwal perjalanan, dan pemantauan reservasi.'}
+                                ? 'Kelola stasiun, jadwal perjalanan, peran pengguna, dan pemantauan reservasi.'
+                                : 'Kelola stasiun, jadwal perjalanan, dan pemantauan reservasi sesuai kewenangan operator.'}
                         </p>
                     </div>
 
                     {p.is_admin && (
                         <Link href="/admin" className={secondary}>
-                            Ringkasan operasional
+                            Dashboard administrator
                         </Link>
                     )}
                 </div>
 
-                <Flash notice={flash?.notice} error={flash?.error} />
+                {flash?.error && <Errors errors={{ error: flash.error }} />}
+                <Notice value={flash?.notice} />
 
-                <section className={`${panel} p-5`}>
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <h2 className="text-lg font-semibold">Stasiun</h2>
-                        <div className="flex flex-wrap items-center gap-3">
-                            <input
-                                type="search"
-                                value={stationQuery}
-                                onChange={(e) => setStationQuery(e.target.value)}
-                                placeholder="Cari stasiun..."
-                                aria-label="Cari stasiun"
-                                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                            />
-                            <span className="text-sm text-slate-600">{filteredStations.length} stasiun</span>
-                        </div>
-                    </div>
+                <div
+                    role="tablist"
+                    aria-label="Modul data operasional"
+                    className="flex flex-wrap gap-2 border-b border-border pb-3"
+                >
+                    {tabs.map(({ id, label, count, icon: Icon }) => (
+                        <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === id}
+                            onClick={() => setTab(id)}
+                            className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-4 text-sm font-semibold transition-colors duration-100 ${
+                                tab === id
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'border-border bg-card text-foreground hover:bg-muted'
+                            }`}
+                        >
+                            <Icon aria-hidden="true" className="size-4" />
+                            {label}
+                            <span
+                                className={`rounded-full px-2 py-0.5 font-mono text-xs ${
+                                    tab === id
+                                        ? 'bg-primary-container text-primary-foreground'
+                                        : 'bg-muted text-muted-foreground'
+                                }`}
+                            >
+                                {count}
+                            </span>
+                        </button>
+                    ))}
+                </div>
 
-                    <Form
-                        action="/admin/stations"
-                        method="post"
-                        className="mt-4 grid gap-3 sm:grid-cols-[160px_1fr_220px_auto]"
-                    >
-                        {({ processing }) => (
-                            <>
-                                <input
-                                    name="code"
-                                    value={station.code}
-                                    onChange={(event) =>
-                                        setStation((current) => ({
-                                            ...current,
-                                            code: event.target.value.toUpperCase(),
-                                        }))
-                                    }
-                                    placeholder="Kode (mis. JKT)"
-                                    className={field}
-                                    required
-                                />
-                                <input
-                                    name="name"
-                                    value={station.name}
-                                    onChange={(event) =>
-                                        setStation((current) => ({ ...current, name: event.target.value }))
-                                    }
-                                    placeholder="Nama stasiun"
-                                    className={field}
-                                    required
-                                />
-                                <input
-                                    name="timezone"
-                                    value={station.timezone}
-                                    onChange={(event) =>
-                                        setStation((current) => ({ ...current, timezone: event.target.value }))
-                                    }
-                                    className={field}
-                                />
-                                <button type="submit" disabled={processing} className={primary}>
-                                    {processing ? 'Menyimpan...' : 'Tambah stasiun'}
-                                </button>
-                            </>
-                        )}
-                    </Form>
-
-                    <div className="mt-4 overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50">
-                                <tr>
-                                    <th className="p-3">Kode</th>
-                                    <th className="p-3">Nama</th>
-                                    <th className="p-3">Zona waktu</th>
-                                    <th className="p-3">Status</th>
-                                    <th className="p-3">Jadwal</th>
-                                    <th className="p-3">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredStations.map((item) => (
-                                    <tr key={item.code} className="border-t">
-                                        <td className="p-3 font-mono text-xs">{item.code}</td>
-                                        <td className="p-3">{item.name}</td>
-                                        <td className="p-3">{item.timezone}</td>
-                                        <td className="p-3">
-                                            <span
-                                                className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                                                    item.active !== false
-                                                        ? 'bg-emerald-50 text-emerald-800'
-                                                        : 'bg-slate-200 text-slate-700'
-                                                }`}
-                                            >
-                                                {item.active !== false ? 'Aktif' : 'Nonaktif'}
-                                            </span>
-                                        </td>
-                                        <td className="p-3 tabular-nums">{item.schedules}</td>
-                                        <td className="p-3">
-                                            <div className="flex flex-wrap gap-3">
-                                                <Form action={`/admin/stations/${item.code}/toggle`} method="post">
-                                                    {({ processing }) => (
-                                                        <button
-                                                            type="submit"
-                                                            disabled={processing}
-                                                            className="text-sm font-medium text-[#174b79] underline disabled:opacity-50"
-                                                        >
-                                                            {item.active !== false ? 'Nonaktifkan' : 'Aktifkan'}
-                                                        </button>
-                                                    )}
-                                                </Form>
-                                                <Form action={`/admin/stations/${item.code}/delete`} method="post">
-                                                    {({ processing }) => (
-                                                        <button
-                                                            type="submit"
-                                                            disabled={processing}
-                                                            onClick={(event) => {
-                                                                if (!window.confirm(`Hapus stasiun ${item.code}?`)) {
-                                                                    event.preventDefault();
-                                                                }
-                                                            }}
-                                                            className="text-sm font-medium text-red-700 underline disabled:opacity-50"
-                                                        >
-                                                            Hapus
-                                                        </button>
-                                                    )}
-                                                </Form>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-
-                    {!filteredStations.length && <p className="mt-4 text-sm text-slate-600">Belum ada stasiun.</p>}
-                </section>
-
-                <section className={`${panel} p-5`}>
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <h2 className="text-lg font-semibold">Jadwal</h2>
-                        <div className="flex flex-wrap items-center gap-3">
+                {tab === 'schedules' && (
+                    <section className={`${panel} space-y-5 p-5 sm:p-6`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="font-heading text-lg font-semibold">
+                                    {editingSchedule ? `Ubah jadwal #${editingSchedule}` : 'Jadwal perjalanan & tarif'}
+                                </h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Sistem menolak jadwal bertumpang tindih pada kereta yang sama dan mengunci jadwal
+                                    yang sudah memiliki reservasi.
+                                </p>
+                            </div>
                             <input
                                 type="search"
                                 value={scheduleQuery}
                                 onChange={(e) => setScheduleQuery(e.target.value)}
-                                placeholder="Cari kereta / rute..."
+                                placeholder="Cari kereta atau rute…"
                                 aria-label="Cari jadwal"
-                                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                                className="min-h-10 rounded-md border border-input bg-card px-3 text-xs"
                             />
-                            <span className="text-sm text-slate-600">{filteredSchedules.length} jadwal</span>
                         </div>
-                    </div>
 
-                    <Form
-                        action={scheduleAction}
-                        method="post"
-                        className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1fr_1fr_140px_100px_auto]"
-                    >
-                        {({ processing }) => (
-                            <>
-                                <input
-                                    name="train"
-                                    value={schedule.train}
-                                    onChange={(event) => updateSchedule('train', event.target.value)}
-                                    placeholder="Nama kereta"
-                                    className={field}
-                                    required
-                                />
-                                <select
-                                    name="origin"
-                                    value={schedule.origin}
-                                    onChange={(event) => updateSchedule('origin', event.target.value)}
-                                    className={field}
-                                    required
-                                >
-                                    <option value="">Asal</option>
-                                    {activeStations.map((station) => (
-                                        <option key={station.code} value={station.code}>
-                                            {station.name} ({station.code})
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    name="destination"
-                                    value={schedule.destination}
-                                    onChange={(event) => updateSchedule('destination', event.target.value)}
-                                    className={field}
-                                    required
-                                >
-                                    <option value="">Tujuan</option>
-                                    {activeStations.map((station) => (
-                                        <option key={station.code} value={station.code}>
-                                            {station.name} ({station.code})
-                                        </option>
-                                    ))}
-                                </select>
-                                <input
-                                    name="departs"
-                                    type="datetime-local"
-                                    value={schedule.departs}
-                                    onChange={(event) => updateSchedule('departs', event.target.value)}
-                                    className={field}
-                                    required
-                                />
-                                <input
-                                    name="arrives"
-                                    type="datetime-local"
-                                    value={schedule.arrives}
-                                    onChange={(event) => updateSchedule('arrives', event.target.value)}
-                                    className={field}
-                                    required
-                                />
-                                <input
-                                    name="fare"
-                                    type="number"
-                                    min={1}
-                                    value={schedule.fare}
-                                    onChange={(event) => updateSchedule('fare', event.target.value)}
-                                    placeholder="Tarif"
-                                    className={field}
-                                    required
-                                />
-                                <input
-                                    name="seats"
-                                    type="number"
-                                    min={4}
-                                    max={128}
-                                    value={schedule.seats}
-                                    onChange={(event) => updateSchedule('seats', event.target.value)}
-                                    className={field}
-                                    required
-                                />
-                                <div className="flex gap-2">
-                                    <button type="submit" disabled={processing} className={primary}>
-                                        {editing ? 'Simpan' : 'Tambah jadwal'}
-                                    </button>
-                                    {editing && (
-                                        <button type="button" onClick={resetSchedule} className={secondary}>
-                                            Batal
+                        <Form
+                            action={scheduleAction}
+                            method="post"
+                            className="grid gap-3 rounded-lg bg-muted p-4 sm:grid-cols-2 lg:grid-cols-4"
+                        >
+                            {({ processing }) => (
+                                <>
+                                    <label className="text-xs font-semibold">
+                                        Nama kereta
+                                        <input
+                                            name="train"
+                                            value={schedule.train}
+                                            onChange={(e) => updateSchedule('train', e.target.value)}
+                                            placeholder="Contoh: Argo Parahyangan"
+                                            className={field}
+                                            required
+                                        />
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Stasiun asal
+                                        <NativeSelect
+                                            name="origin"
+                                            value={schedule.origin}
+                                            onChange={(e) => updateSchedule('origin', e.target.value)}
+                                            className="mt-1"
+                                            required
+                                        >
+                                            <option value="">Pilih asal</option>
+                                            {activeStations.map((s) => (
+                                                <option key={s.code} value={s.code}>
+                                                    {s.name} ({s.code})
+                                                </option>
+                                            ))}
+                                        </NativeSelect>
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Stasiun tujuan
+                                        <NativeSelect
+                                            name="destination"
+                                            value={schedule.destination}
+                                            onChange={(e) => updateSchedule('destination', e.target.value)}
+                                            className="mt-1"
+                                            required
+                                        >
+                                            <option value="">Pilih tujuan</option>
+                                            {activeStations.map((s) => (
+                                                <option key={s.code} value={s.code}>
+                                                    {s.name} ({s.code})
+                                                </option>
+                                            ))}
+                                        </NativeSelect>
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Tarif (IDR)
+                                        <input
+                                            name="fare"
+                                            type="number"
+                                            min={1}
+                                            value={schedule.fare}
+                                            onChange={(e) => updateSchedule('fare', e.target.value)}
+                                            placeholder="95000"
+                                            className={field}
+                                            required
+                                        />
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Waktu berangkat (WIB)
+                                        <input
+                                            name="departs"
+                                            type="datetime-local"
+                                            value={schedule.departs}
+                                            onChange={(e) => updateSchedule('departs', e.target.value)}
+                                            className={field}
+                                            required
+                                        />
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Waktu tiba (WIB)
+                                        <input
+                                            name="arrives"
+                                            type="datetime-local"
+                                            value={schedule.arrives}
+                                            onChange={(e) => updateSchedule('arrives', e.target.value)}
+                                            className={field}
+                                            required
+                                        />
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Kapasitas kursi (4–128)
+                                        <input
+                                            name="seats"
+                                            type="number"
+                                            min={4}
+                                            max={128}
+                                            value={schedule.seats}
+                                            disabled={!!editingSchedule}
+                                            onChange={(e) => updateSchedule('seats', e.target.value)}
+                                            className={field}
+                                            required
+                                        />
+                                    </label>
+                                    <div className="flex items-end gap-2">
+                                        <button type="submit" disabled={processing} className={`${primary} flex-1`}>
+                                            {editingSchedule ? 'Simpan jadwal' : 'Tambah jadwal'}
                                         </button>
-                                    )}
-                                </div>
-                            </>
-                        )}
-                    </Form>
+                                        {editingSchedule && (
+                                            <button type="button" onClick={resetSchedule} className={secondary}>
+                                                Batal
+                                            </button>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </Form>
 
-                    <div className="mt-4 overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50">
-                                <tr>
-                                    <th className="p-3">Kereta</th>
-                                    <th className="p-3">Rute</th>
-                                    <th className="p-3">Berangkat</th>
-                                    <th className="p-3">Status</th>
-                                    <th className="p-3">Tarif</th>
-                                    <th className="p-3">Kursi</th>
-                                    <th className="p-3">Reservasi</th>
-                                    <th className="p-3">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredSchedules.map((item) => (
-                                    <tr key={item.id} className="border-t">
-                                        <td className="p-3">{item.train}</td>
-                                        <td className="p-3 whitespace-nowrap">
-                                            {item.origin} → {item.destination}
-                                        </td>
-                                        <td className="p-3 whitespace-nowrap">
-                                            {item.departs}
-                                            <span className="block text-xs text-slate-500">{item.arrives}</span>
-                                        </td>
-                                        <td className="p-3">
-                                            <Form
-                                                action={`/admin/schedules/${item.id}/status`}
-                                                method="post"
-                                                className="flex items-center gap-1"
-                                            >
-                                                {({ processing }) => (
-                                                    <>
-                                                        <select
-                                                            name="status"
-                                                            defaultValue={item.status || 'SCHEDULED'}
-                                                            disabled={processing}
-                                                            aria-label={`Status jadwal ${item.train}`}
-                                                            className="rounded border border-slate-300 px-1.5 py-1 text-xs"
-                                                        >
-                                                            <option value="SCHEDULED">SCHEDULED</option>
-                                                            <option value="DEPARTED">DEPARTED</option>
-                                                            <option value="CANCELLED">CANCELLED</option>
-                                                        </select>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-muted text-xs text-muted-foreground">
+                                    <tr>
+                                        <th className="p-3 font-semibold">Kereta</th>
+                                        <th className="p-3 font-semibold">Rute</th>
+                                        <th className="p-3 font-semibold">Waktu (WIB)</th>
+                                        <th className="p-3 font-semibold">Status</th>
+                                        <th className="p-3 font-semibold">Tarif</th>
+                                        <th className="p-3 font-semibold">Kursi / Res.</th>
+                                        <th className="p-3 font-semibold">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredSchedules.map((item) => (
+                                        <tr key={item.id} className="border-t border-border">
+                                            <td className="p-3 font-semibold">{item.train}</td>
+                                            <td className="whitespace-nowrap p-3 font-mono text-xs">
+                                                {item.origin} → {item.destination}
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 text-xs">
+                                                <span className="font-mono">{item.departs}</span>
+                                                <span className="block font-mono text-muted-foreground">
+                                                    {item.arrives}
+                                                </span>
+                                            </td>
+                                            <td className="p-3">
+                                                <Form
+                                                    action={`/admin/schedules/${item.id}/status`}
+                                                    method="post"
+                                                    className="flex items-center gap-1.5"
+                                                >
+                                                    {({ processing }) => (
+                                                        <>
+                                                            <select
+                                                                name="status"
+                                                                defaultValue={item.status || 'SCHEDULED'}
+                                                                disabled={processing}
+                                                                aria-label={`Status jadwal ${item.train}`}
+                                                                className="min-h-9 rounded-md border border-input bg-card px-2 text-xs"
+                                                            >
+                                                                <option value="SCHEDULED">SCHEDULED</option>
+                                                                <option value="DEPARTED">DEPARTED</option>
+                                                                <option value="CANCELLED">CANCELLED</option>
+                                                            </select>
+                                                            <button
+                                                                type="submit"
+                                                                disabled={processing}
+                                                                className="min-h-9 px-2 text-xs font-semibold text-primary underline"
+                                                            >
+                                                                Set
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </Form>
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 font-mono tabular-nums">
+                                                {money.format(item.fare)}
+                                            </td>
+                                            <td className="p-3 font-mono text-xs tabular-nums">
+                                                {item.seats} kursi · {item.reservations} res.
+                                            </td>
+                                            <td className="p-3">
+                                                <div className="flex flex-wrap items-center gap-3">
+                                                    {item.reservations === 0 ? (
                                                         <button
-                                                            type="submit"
-                                                            disabled={processing}
-                                                            className="text-xs font-medium text-[#174b79] underline"
+                                                            type="button"
+                                                            onClick={() => editSchedule(item)}
+                                                            className="min-h-9 text-xs font-semibold text-primary underline"
                                                         >
-                                                            Set
+                                                            Ubah
                                                         </button>
-                                                    </>
-                                                )}
-                                            </Form>
-                                        </td>
-                                        <td className="p-3 whitespace-nowrap tabular-nums">
-                                            {money.format(item.fare)}
-                                        </td>
-                                        <td className="p-3 tabular-nums">{item.seats}</td>
-                                        <td className="p-3 tabular-nums">{item.reservations}</td>
-                                        <td className="p-3">
-                                            <div className="flex flex-wrap gap-3">
-                                                {item.reservations === 0 ? (
+                                                    ) : (
+                                                        <Badge variant="secondary">Terkunci</Badge>
+                                                    )}
                                                     <button
                                                         type="button"
-                                                        onClick={() => editSchedule(item)}
-                                                        className="text-sm font-medium text-[#174b79] underline"
+                                                        onClick={() =>
+                                                            setConfirmDelete({
+                                                                action: `/admin/schedules/${item.id}/delete`,
+                                                                title: `Hapus jadwal ${item.train}?`,
+                                                                description:
+                                                                    'Jadwal yang sudah memiliki reservasi akan ditolak oleh server.',
+                                                            })
+                                                        }
+                                                        className="min-h-9 text-xs font-semibold text-destructive underline"
+                                                    >
+                                                        Hapus
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {!filteredSchedules.length && (
+                            <p className="text-center text-sm text-muted-foreground">Belum ada jadwal yang sesuai.</p>
+                        )}
+                    </section>
+                )}
+
+                {tab === 'stations' && (
+                    <section className={`${panel} space-y-5 p-5 sm:p-6`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="font-heading text-lg font-semibold">
+                                    {editingStation ? `Ubah stasiun ${editingStation}` : 'Master stasiun'}
+                                </h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Stasiun yang digunakan pada jadwal tidak dapat dihapus; gunakan nonaktifkan agar
+                                    histori transaksi tetap aman.
+                                </p>
+                            </div>
+                            <input
+                                type="search"
+                                value={stationQuery}
+                                onChange={(e) => setStationQuery(e.target.value)}
+                                placeholder="Cari kode atau nama stasiun…"
+                                aria-label="Cari stasiun"
+                                className="min-h-10 rounded-md border border-input bg-card px-3 text-xs"
+                            />
+                        </div>
+
+                        <Form
+                            action={stationAction}
+                            method="post"
+                            className="grid gap-3 rounded-lg bg-muted p-4 sm:grid-cols-[160px_1fr_220px_auto] sm:items-end"
+                        >
+                            {({ processing }) => (
+                                <>
+                                    <label className="text-xs font-semibold">
+                                        Kode stasiun
+                                        <input
+                                            name="code"
+                                            value={station.code}
+                                            readOnly={!!editingStation}
+                                            onChange={(e) =>
+                                                setStation((c) => ({ ...c, code: e.target.value.toUpperCase() }))
+                                            }
+                                            placeholder="Mis. JKT"
+                                            className={`${field} font-mono ${editingStation ? 'bg-surface-container text-muted-foreground' : ''}`}
+                                            required
+                                        />
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Nama stasiun
+                                        <input
+                                            name="name"
+                                            value={station.name}
+                                            onChange={(e) => setStation((c) => ({ ...c, name: e.target.value }))}
+                                            placeholder="Nama stasiun"
+                                            className={field}
+                                            required
+                                        />
+                                    </label>
+                                    <label className="text-xs font-semibold">
+                                        Zona waktu (IANA)
+                                        <input
+                                            name="timezone"
+                                            value={station.timezone}
+                                            onChange={(e) => setStation((c) => ({ ...c, timezone: e.target.value }))}
+                                            className={`${field} font-mono`}
+                                        />
+                                    </label>
+                                    <div className="flex gap-2">
+                                        <button type="submit" disabled={processing} className={primary}>
+                                            {processing
+                                                ? 'Menyimpan…'
+                                                : editingStation
+                                                  ? 'Simpan stasiun'
+                                                  : 'Tambah stasiun'}
+                                        </button>
+                                        {editingStation && (
+                                            <button type="button" onClick={resetStation} className={secondary}>
+                                                Batal
+                                            </button>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </Form>
+
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-muted text-xs text-muted-foreground">
+                                    <tr>
+                                        <th className="p-3 font-semibold">Kode</th>
+                                        <th className="p-3 font-semibold">Nama</th>
+                                        <th className="p-3 font-semibold">Zona waktu</th>
+                                        <th className="p-3 font-semibold">Status</th>
+                                        <th className="p-3 font-semibold">Jadwal</th>
+                                        <th className="p-3 font-semibold">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredStations.map((item) => (
+                                        <tr key={item.code} className="border-t border-border">
+                                            <td className="p-3 font-mono text-xs font-semibold">{item.code}</td>
+                                            <td className="p-3 font-medium">{item.name}</td>
+                                            <td className="p-3 font-mono text-xs text-muted-foreground">
+                                                {item.timezone}
+                                            </td>
+                                            <td className="p-3">
+                                                <Badge variant={item.active !== false ? 'success' : 'secondary'}>
+                                                    {item.active !== false ? 'Aktif' : 'Nonaktif'}
+                                                </Badge>
+                                            </td>
+                                            <td className="p-3 font-mono tabular-nums">{item.schedules}</td>
+                                            <td className="p-3">
+                                                <div className="flex flex-wrap items-center gap-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => editStation(item)}
+                                                        className="min-h-9 text-xs font-semibold text-primary underline"
                                                     >
                                                         Ubah
                                                     </button>
-                                                ) : (
-                                                    <span className="text-xs text-slate-500">Terkunci</span>
-                                                )}
-                                                <Form action={`/admin/schedules/${item.id}/delete`} method="post">
-                                                    {({ processing }) => (
-                                                        <button
-                                                            type="submit"
-                                                            disabled={processing}
-                                                            onClick={(event) => {
-                                                                if (!window.confirm('Hapus jadwal ini?')) {
-                                                                    event.preventDefault();
-                                                                }
-                                                            }}
-                                                            className="text-sm font-medium text-red-700 underline disabled:opacity-50"
-                                                        >
-                                                            Hapus
-                                                        </button>
-                                                    )}
-                                                </Form>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                                    <Form action={`/admin/stations/${item.code}/toggle`} method="post">
+                                                        {({ processing }) => (
+                                                            <button
+                                                                type="submit"
+                                                                disabled={processing}
+                                                                className="min-h-9 text-xs font-semibold text-primary underline disabled:opacity-50"
+                                                            >
+                                                                {item.active !== false ? 'Nonaktifkan' : 'Aktifkan'}
+                                                            </button>
+                                                        )}
+                                                    </Form>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setConfirmDelete({
+                                                                action: `/admin/stations/${item.code}/delete`,
+                                                                title: `Hapus stasiun ${item.code}?`,
+                                                                description:
+                                                                    'Penghapusan akan ditolak jika stasiun masih dipakai oleh jadwal.',
+                                                            })
+                                                        }
+                                                        className="min-h-9 text-xs font-semibold text-destructive underline"
+                                                    >
+                                                        Hapus
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
 
-                    {!filteredSchedules.length && <p className="mt-4 text-sm text-slate-600">Belum ada jadwal.</p>}
-                </section>
+                        {!filteredStations.length && (
+                            <p className="text-center text-sm text-muted-foreground">Belum ada stasiun yang sesuai.</p>
+                        )}
+                    </section>
+                )}
 
-                {p.is_admin && (
-                    <section className={`${panel} p-5`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                {tab === 'reservations' && (
+                    <section className={`${panel} space-y-5 p-5 sm:p-6`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
-                                <h2 className="text-lg font-semibold">Pengguna</h2>
-                                <p className="text-sm text-slate-600">
-                                    Kelola peran staf dan status aktif akun pengguna (khusus Administrator).
+                                <h2 className="font-heading text-lg font-semibold">
+                                    Pemantauan reservasi &amp; kedaluwarsa
+                                </h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Menampilkan 100 reservasi terbaru. Pelepasan kedaluwarsa memproses hingga 500
+                                    kandidat per batch.
                                 </p>
                             </div>
-                            <div className="flex flex-wrap items-center gap-3">
-                                <input
-                                    type="search"
-                                    value={userQuery}
-                                    onChange={(e) => setUserQuery(e.target.value)}
-                                    placeholder="Cari pengguna..."
-                                    aria-label="Cari pengguna"
-                                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                                />
-                                <span className="text-sm text-slate-600">{filteredUsers.length} pengguna</span>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <NativeSelect
+                                    value={reservationFilter}
+                                    onChange={(e) => setReservationFilter(e.target.value)}
+                                    aria-label="Filter status reservasi"
+                                    className="w-48"
+                                >
+                                    <option value="">Semua status</option>
+                                    <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
+                                    <option value="CONFIRMED">CONFIRMED</option>
+                                    <option value="EXPIRED">EXPIRED</option>
+                                    <option value="CANCELLED">CANCELLED</option>
+                                </NativeSelect>
+
+                                <Form action="/admin/expired" method="post">
+                                    {({ processing }) => (
+                                        <button type="submit" disabled={processing} className={`${secondary} gap-2`}>
+                                            <RefreshCw aria-hidden="true" className="size-4" />
+                                            {processing ? 'Memproses…' : 'Proses kedaluwarsa'}
+                                        </button>
+                                    )}
+                                </Form>
                             </div>
                         </div>
 
-                        <div className="mt-4 overflow-x-auto">
+                        <div className="overflow-x-auto">
                             <table className="w-full text-left text-sm">
-                                <thead className="bg-slate-50">
+                                <thead className="bg-muted text-xs text-muted-foreground">
                                     <tr>
-                                        <th className="p-3">Nama</th>
-                                        <th className="p-3">Email</th>
-                                        <th className="p-3">Peran</th>
-                                        <th className="p-3">Status</th>
-                                        <th className="p-3">Reservasi</th>
-                                        <th className="p-3">Aksi</th>
+                                        <th className="p-3 font-semibold">Reservasi</th>
+                                        <th className="p-3 font-semibold">Pengguna</th>
+                                        <th className="p-3 font-semibold">Jadwal</th>
+                                        <th className="p-3 font-semibold">Status</th>
+                                        <th className="p-3 font-semibold">Total</th>
+                                        <th className="p-3 font-semibold">Berlaku sampai</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredReservations.map((item) => (
+                                        <tr key={item.id} className="border-t border-border">
+                                            <td className="p-3 font-mono text-xs">{item.id.slice(0, 8)}</td>
+                                            <td className="p-3">
+                                                <span className="font-medium">{item.user}</span>
+                                                {item.email && (
+                                                    <span className="block font-mono text-xs text-muted-foreground">
+                                                        {item.email}
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="p-3">
+                                                <span className="font-medium">{item.train}</span>
+                                                <span className="block font-mono text-xs text-muted-foreground">
+                                                    {item.origin} → {item.destination} · {item.departs}
+                                                </span>
+                                            </td>
+                                            <td className="p-3">
+                                                <Badge variant={reservationBadge[item.status] ?? 'secondary'}>
+                                                    {item.status}
+                                                </Badge>
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 font-mono tabular-nums">
+                                                {money.format(item.total)}
+                                            </td>
+                                            <td className="whitespace-nowrap p-3 font-mono text-xs text-muted-foreground">
+                                                {item.expires}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {!filteredReservations.length && (
+                            <p className="text-center text-sm text-muted-foreground">
+                                Tidak ada reservasi pada filter ini.
+                            </p>
+                        )}
+                    </section>
+                )}
+
+                {tab === 'users' && p.is_admin && (
+                    <section className={`${panel} space-y-5 p-5 sm:p-6`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="font-heading text-lg font-semibold">Pengguna &amp; peran</h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Khusus Administrator. Akun tidak dapat mengubah peran atau menonaktifkan dirinya
+                                    sendiri.
+                                </p>
+                            </div>
+                            <input
+                                type="search"
+                                value={userQuery}
+                                onChange={(e) => setUserQuery(e.target.value)}
+                                placeholder="Cari nama, email, atau peran…"
+                                aria-label="Cari pengguna"
+                                className="min-h-10 rounded-md border border-input bg-card px-3 text-xs"
+                            />
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-muted text-xs text-muted-foreground">
+                                    <tr>
+                                        <th className="p-3 font-semibold">Nama</th>
+                                        <th className="p-3 font-semibold">Email</th>
+                                        <th className="p-3 font-semibold">Peran</th>
+                                        <th className="p-3 font-semibold">Status</th>
+                                        <th className="p-3 font-semibold">Reservasi</th>
+                                        <th className="p-3 font-semibold">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {filteredUsers.map((item) => (
-                                        <tr key={item.id} className="border-t">
-                                            <td className="p-3">{item.name}</td>
-                                            <td className="p-3 font-mono text-xs">{item.email}</td>
+                                        <tr key={item.id} className="border-t border-border">
+                                            <td className="p-3 font-medium">{item.name}</td>
+                                            <td className="p-3 font-mono text-xs text-muted-foreground">
+                                                {item.email}
+                                            </td>
                                             <td className="p-3">
-                                                <span className="rounded bg-slate-100 px-2 py-1 text-xs font-semibold">
+                                                <Badge variant={item.role === 'ADMIN' ? 'default' : 'secondary'}>
                                                     {item.role}
-                                                </span>
+                                                </Badge>
                                             </td>
                                             <td className="p-3">
-                                                <span
-                                                    className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                                                        item.active !== false
-                                                            ? 'bg-emerald-50 text-emerald-800'
-                                                            : 'bg-red-50 text-red-800'
-                                                    }`}
-                                                >
+                                                <Badge variant={item.active !== false ? 'success' : 'destructive'}>
                                                     {item.active !== false ? 'Aktif' : 'Nonaktif'}
-                                                </span>
+                                                </Badge>
                                             </td>
-                                            <td className="p-3 tabular-nums">{item.reservations}</td>
+                                            <td className="p-3 font-mono tabular-nums">{item.reservations}</td>
                                             <td className="p-3">
                                                 <div className="flex flex-wrap items-center gap-3">
                                                     <Form
@@ -590,12 +803,13 @@ export default function AdminData(p: Props) {
                                                                     defaultValue={
                                                                         item.role === 'PENGGUNA' ? '' : item.role
                                                                     }
-                                                                    className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+                                                                    aria-label={`Peran untuk ${item.name}`}
+                                                                    className="min-h-9 rounded-md border border-input bg-card px-2 text-xs"
                                                                     disabled={processing}
                                                                 >
                                                                     {item.role === 'PENGGUNA' ? (
                                                                         <>
-                                                                            <option value="">Setel peran...</option>
+                                                                            <option value="">Setel peran…</option>
                                                                             <option value="OPERATOR">Operator</option>
                                                                             <option value="INSPECTOR">Inspector</option>
                                                                             <option value="ADMIN">Admin</option>
@@ -612,7 +826,7 @@ export default function AdminData(p: Props) {
                                                                 <button
                                                                     type="submit"
                                                                     disabled={processing}
-                                                                    className="text-sm font-medium text-[#174b79] underline disabled:opacity-50"
+                                                                    className="min-h-9 text-xs font-semibold text-primary underline disabled:opacity-50"
                                                                 >
                                                                     Simpan
                                                                 </button>
@@ -625,7 +839,7 @@ export default function AdminData(p: Props) {
                                                             <button
                                                                 type="submit"
                                                                 disabled={processing}
-                                                                className="text-xs font-medium text-red-700 underline disabled:opacity-50"
+                                                                className="min-h-9 text-xs font-semibold text-destructive underline disabled:opacity-50"
                                                             >
                                                                 {item.active !== false ? 'Nonaktifkan' : 'Aktifkan'}
                                                             </button>
@@ -639,87 +853,39 @@ export default function AdminData(p: Props) {
                             </table>
                         </div>
 
-                        {!filteredUsers.length && <p className="mt-4 text-sm text-slate-600">Belum ada pengguna.</p>}
+                        {!filteredUsers.length && (
+                            <p className="text-center text-sm text-muted-foreground">Belum ada pengguna yang sesuai.</p>
+                        )}
                     </section>
                 )}
+            </div>
 
-                <section className={`${panel} p-5`}>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                            <h2 className="text-lg font-semibold">Reservasi terakhir</h2>
-                            <p className="text-sm text-slate-600">
-                                Reservasi pending yang sudah lewat batas waktu akan otomatis kedaluwarsa oleh scheduler.
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <select
-                                value={reservationFilter}
-                                onChange={(e) => setReservationFilter(e.target.value)}
-                                aria-label="Filter status reservasi"
-                                className="rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs"
-                            >
-                                <option value="">Semua status</option>
-                                <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
-                                <option value="CONFIRMED">CONFIRMED</option>
-                                <option value="EXPIRED">EXPIRED</option>
-                                <option value="CANCELLED">CANCELLED</option>
-                            </select>
-                            <Form action="/admin/expired" method="post">
+            <Dialog open={!!confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(null)}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{confirmDelete?.title}</DialogTitle>
+                        <DialogDescription>{confirmDelete?.description}</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <button type="button" className={secondary} onClick={() => setConfirmDelete(null)}>
+                            Batal
+                        </button>
+                        {confirmDelete && (
+                            <Form action={confirmDelete.action} method="post" onSuccess={() => setConfirmDelete(null)}>
                                 {({ processing }) => (
-                                    <button type="submit" disabled={processing} className={secondary}>
-                                        {processing ? 'Memproses...' : 'Tangani reservasi kedaluwarsa'}
+                                    <button
+                                        type="submit"
+                                        disabled={processing}
+                                        className="inline-flex min-h-11 items-center justify-center rounded-md bg-destructive px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                                    >
+                                        {processing ? 'Menghapus…' : 'Ya, hapus'}
                                     </button>
                                 )}
                             </Form>
-                        </div>
-                    </div>
-
-                    <div className="mt-4 overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50">
-                                <tr>
-                                    <th className="p-3">Reservasi</th>
-                                    <th className="p-3">Pengguna</th>
-                                    <th className="p-3">Jadwal</th>
-                                    <th className="p-3">Status</th>
-                                    <th className="p-3">Total</th>
-                                    <th className="p-3">Berlaku sampai</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredReservations.map((item) => (
-                                    <tr key={item.id} className="border-t">
-                                        <td className="p-3 font-mono text-xs">{item.id.slice(0, 8)}</td>
-                                        <td className="p-3">
-                                            {item.user}
-                                            {item.email && (
-                                                <span className="block text-xs text-slate-500">{item.email}</span>
-                                            )}
-                                        </td>
-                                        <td className="p-3">
-                                            {item.train}
-                                            <span className="block text-xs text-slate-500">
-                                                {item.origin} → {item.destination} · {item.departs}
-                                            </span>
-                                        </td>
-                                        <td className="p-3">
-                                            <span className="rounded bg-slate-100 px-2 py-1 text-xs font-semibold">
-                                                {item.status}
-                                            </span>
-                                        </td>
-                                        <td className="p-3 tabular-nums">{money.format(item.total)}</td>
-                                        <td className="p-3 whitespace-nowrap">{item.expires}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-
-                    {!filteredReservations.length && (
-                        <p className="mt-4 text-sm text-slate-600">Belum ada reservasi.</p>
-                    )}
-                </section>
-            </div>
+                        )}
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </RailShell>
     );
 }

@@ -1,150 +1,302 @@
-import { Form } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
+import { CircleAlert, CircleCheck, CircleX, Clock, Landmark, QrCode, Ticket, Timer, Wallet } from 'lucide-react';
 import { useState } from 'react';
 
-import { field, money, primary, secondary } from '@/components/RailShell';
+import { money, primary, secondary } from '@/components/RailShell';
 import RailwayExperience from '@/components/railway/RailwayExperience';
+import { Badge } from '@/components/ui/badge';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { paymentMethods, statuses } from './types';
-import type { Booking } from './types';
+import type { Booking, PaymentEvent } from './types';
+
+const methodInfo: Record<string, { hint: string; icon: typeof Landmark }> = {
+    VIRTUAL_ACCOUNT: { hint: 'Konfirmasi instan melalui nomor virtual simulasi', icon: Landmark },
+    EWALLET: { hint: 'Simulasi pembayaran dengan dompet digital', icon: Wallet },
+    BANK_TRANSFER: { hint: 'Simulasi transfer antarbank', icon: Landmark },
+    QRIS: { hint: 'Simulasi pemindaian kode QR', icon: QrCode },
+};
+
+const statusBadge: Record<
+    string,
+    { variant: 'warning' | 'success' | 'destructive' | 'secondary'; icon: typeof Clock }
+> = {
+    PENDING_PAYMENT: { variant: 'warning', icon: Clock },
+    CONFIRMED: { variant: 'success', icon: CircleCheck },
+    EXPIRED: { variant: 'destructive', icon: CircleX },
+    CANCELLED: { variant: 'destructive', icon: CircleX },
+};
 
 export default function BookingRow({
     booking,
     now,
     feePercent = 10,
+    failure,
 }: {
     booking: Booking;
     now: number;
     feePercent?: number;
+    failure?: PaymentEvent;
 }) {
     const [awaitingPayment, setAwaitingPayment] = useState(false);
     const [method, setMethod] = useState('VIRTUAL_ACCOUNT');
+    const [confirming, setConfirming] = useState(false);
     const left = Math.max(0, booking.deadline_unix - now);
 
     const pending = booking.status === 'PENDING_PAYMENT' && left > 0;
-
     const status = booking.status === 'PENDING_PAYMENT' && !pending ? 'EXPIRED' : booking.status;
+    const badge = statusBadge[status] ?? { variant: 'secondary' as const, icon: Clock };
+    const BadgeIcon = badge.icon;
 
-    const countdown = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    const countdown = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
     const estimatedRefund = booking.estimated_refund ?? Math.floor((booking.total * (100 - feePercent)) / 100);
+    const canCancel = booking.can_cancel && (pending || status === 'CONFIRMED');
 
     return (
-        <article className="grid gap-4 border-t border-slate-200 p-4 sm:grid-cols-[1fr_auto] sm:p-5">
+        <article className="grid gap-4 border-t border-border p-4 sm:p-6">
             {awaitingPayment && booking.status === 'CONFIRMED' && booking.payment_reference && (
-                <div className="sm:col-span-2">
-                    <p role="status" className="mb-3 font-semibold text-emerald-800">
-                        Pembayaran terkonfirmasi. E-ticket tersedia di bawah.
+                <div className="space-y-3 rounded-lg border border-success bg-success-container/40 p-4">
+                    <p role="status" className="flex items-center gap-2 font-semibold text-success">
+                        <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
+                        Pembayaran simulasi berhasil &amp; e-ticket telah diterbitkan.
                     </p>
                     <RailwayExperience train={booking.train} departing />
                 </div>
             )}
-            <div className="min-w-0 space-y-2">
-                <p className="text-lg font-semibold">{booking.train}</p>
 
-                <p className="text-sm">
-                    {booking.origin} → {booking.destination} · {statuses[status] ?? status}
-                </p>
+            <header className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h3 className="font-heading text-lg font-semibold">{booking.train}</h3>
+                    <p className="text-sm text-muted-foreground">
+                        <span className="font-mono font-semibold text-foreground">{booking.origin}</span> →{' '}
+                        <span className="font-mono font-semibold text-foreground">{booking.destination}</span>
+                    </p>
+                    <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                        Kode reservasi: {booking.id}
+                    </p>
+                </div>
+                <div className="text-right">
+                    <Badge variant={badge.variant}>
+                        <BadgeIcon aria-hidden="true" />
+                        {statuses[status] ?? status}
+                    </Badge>
+                    <p className="mt-2 font-mono text-lg font-semibold text-primary tabular-nums">
+                        {money.format(booking.total)}
+                    </p>
+                </div>
+            </header>
 
-                <p className="break-all font-mono text-xs text-slate-600">Kode reservasi: {booking.id}</p>
-
-                {pending && (
-                    <div className="space-y-1">
-                        <p className="text-sm text-amber-900">
-                            Bayar sebelum {booking.deadline} · <strong className="tabular-nums">{countdown}</strong>
-                        </p>
-                        <p className="text-xs text-slate-600">
-                            Pembayaran bersifat simulasi dan tidak menggunakan uang sungguhan.
-                        </p>
-                    </div>
-                )}
-
-                {booking.payment_reference && (
-                    <div className="space-y-1 text-sm text-slate-600">
-                        <p className="break-all">Referensi pembayaran: {booking.payment_reference}</p>
-
-                        {booking.payment_method && (
-                            <p>Metode: {paymentMethods[booking.payment_method] ?? booking.payment_method}</p>
-                        )}
-
-                        <p>Dibayar: {booking.paid_at}</p>
-
-                        {status === 'CANCELLED' && <p>Refund simulasi: {money.format(booking.refund)}</p>}
-                    </div>
-                )}
-            </div>
-
-            <div className="grid content-start gap-2 sm:text-right">
-                <strong className="text-lg tabular-nums">{money.format(booking.total)}</strong>
-
-                {pending && (
-                    <div className="space-y-2">
-                        <label className="block text-left text-xs font-medium text-slate-700 sm:text-right">
-                            Metode simulasi
-                            <select
-                                value={method}
-                                onChange={(e) => setMethod(e.target.value)}
-                                className={`${field} text-xs`}
+            {pending && (
+                <>
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-warning bg-warning-container p-4 text-warning">
+                        <div className="flex items-start gap-3">
+                            <Timer aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                            <div>
+                                <p className="font-semibold">Menunggu pembayaran simulasi</p>
+                                <p className="text-sm">
+                                    Selesaikan sebelum {booking.deadline} agar kursi tidak dilepas.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="rounded-md border border-warning bg-card px-3 py-1.5 text-center">
+                            <p className="text-[11px] font-semibold">Sisa waktu</p>
+                            <p
+                                className="font-mono text-xl font-bold tabular-nums"
+                                aria-label={`Sisa waktu ${countdown}`}
                             >
-                                {Object.entries(paymentMethods).map(([value, label]) => (
-                                    <option key={value} value={value}>
-                                        {label}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-
-                        <div className="flex flex-wrap gap-2 sm:justify-end">
-                            <Form
-                                action={`/reservations/${booking.id}/pay`}
-                                method="post"
-                                onBefore={() => setAwaitingPayment(true)}
-                            >
-                                {({ processing }) => (
-                                    <>
-                                        <input type="hidden" name="method" value={method} />
-                                        <button disabled={processing} className={primary}>
-                                            {processing ? 'Memproses…' : 'Bayar simulasi'}
-                                        </button>
-                                    </>
-                                )}
-                            </Form>
-
-                            <Form action={`/reservations/${booking.id}/pay`} method="post">
-                                {({ processing }) => (
-                                    <>
-                                        <input type="hidden" name="method" value={method} />
-                                        <input type="hidden" name="simulate_fail" value="true" />
-                                        <button disabled={processing} className={secondary}>
-                                            {processing ? 'Memproses…' : 'Simulasikan gagal'}
-                                        </button>
-                                    </>
-                                )}
-                            </Form>
+                                {countdown}
+                            </p>
                         </div>
                     </div>
-                )}
 
-                {booking.can_cancel && (pending || status === 'CONFIRMED') && (
-                    <Form
-                        action={`/reservations/${booking.id}/cancel`}
-                        method="post"
-                        onBefore={() => {
-                            const message =
-                                status === 'CONFIRMED'
-                                    ? `Batalkan reservasi ini? Estimasi refund simulasi sebesar ${money.format(estimatedRefund)} (biaya pembatalan ${feePercent}%).`
-                                    : 'Batalkan reservasi beserta seluruh tiketnya?';
-                            return window.confirm(message);
-                        }}
-                    >
-                        {({ processing }) => (
+                    {failure && (
+                        <p
+                            role="alert"
+                            className="flex items-start gap-2 rounded-md border border-destructive bg-error-container p-3 text-sm text-destructive"
+                        >
+                            <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                            <span>
+                                Percobaan pembayaran {failure.created} (
+                                {paymentMethods[failure.method] ?? failure.method}) gagal. Reservasi tetap menunggu
+                                pembayaran; Anda dapat mencoba kembali sebelum batas waktu.
+                            </span>
+                        </p>
+                    )}
+
+                    <fieldset className="grid gap-2">
+                        <legend className="mb-1 text-sm font-semibold">Pilih metode simulasi</legend>
+                        <p className="mb-1 text-xs text-muted-foreground">
+                            Pembayaran bersifat simulasi dan tidak meminta nomor kartu, PIN, atau kredensial bank.
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                            {Object.entries(paymentMethods).map(([value, label]) => {
+                                const Icon = methodInfo[value]?.icon ?? Landmark;
+                                const checked = method === value;
+
+                                return (
+                                    <label
+                                        key={value}
+                                        className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors duration-100 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+                                            checked
+                                                ? 'border-primary bg-muted ring-1 ring-primary'
+                                                : 'border-border bg-card hover:bg-muted'
+                                        }`}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name={`method-${booking.id}`}
+                                            value={value}
+                                            checked={checked}
+                                            onChange={() => setMethod(value)}
+                                            className="size-4 accent-primary"
+                                        />
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block text-sm font-semibold">{label}</span>
+                                            <span className="block text-xs text-muted-foreground">
+                                                {methodInfo[value]?.hint}
+                                            </span>
+                                        </span>
+                                        <Icon aria-hidden="true" className="size-5 shrink-0 text-primary" />
+                                    </label>
+                                );
+                            })}
+                        </div>
+                    </fieldset>
+
+                    <div className="grid gap-2 border-t border-dashed border-border pt-4 sm:grid-cols-2">
+                        <Form
+                            action={`/reservations/${booking.id}/pay`}
+                            method="post"
+                            onBefore={() => setAwaitingPayment(true)}
+                        >
+                            {({ processing }) => (
+                                <>
+                                    <input type="hidden" name="method" value={method} />
+                                    <button disabled={processing} className={`${primary} w-full gap-2`}>
+                                        <CircleCheck aria-hidden="true" />
+                                        {processing ? 'Memproses…' : 'Simulasikan bayar berhasil'}
+                                    </button>
+                                </>
+                            )}
+                        </Form>
+
+                        <Form action={`/reservations/${booking.id}/pay`} method="post">
+                            {({ processing }) => (
+                                <>
+                                    <input type="hidden" name="method" value={method} />
+                                    <input type="hidden" name="simulate_fail" value="true" />
+                                    <button
+                                        disabled={processing}
+                                        className={`${secondary} w-full gap-2 text-destructive`}
+                                    >
+                                        <CircleAlert aria-hidden="true" />
+                                        {processing ? 'Memproses…' : 'Simulasikan pembayaran gagal'}
+                                    </button>
+                                </>
+                            )}
+                        </Form>
+                    </div>
+                </>
+            )}
+
+            {status === 'EXPIRED' && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive bg-error-container p-4 text-destructive">
+                    <div className="flex items-start gap-3">
+                        <CircleX aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                        <div>
+                            <p className="font-semibold">Batas waktu pembayaran berakhir</p>
+                            <p className="text-sm">
+                                Reservasi tidak dapat dibayar dan kursi dilepas kembali ke inventori.
+                            </p>
+                        </div>
+                    </div>
+                    <Link href="/#pencarian" className={secondary}>
+                        Cari jadwal ulang
+                    </Link>
+                </div>
+            )}
+
+            {booking.payment_reference && (
+                <dl className="grid gap-x-6 gap-y-1.5 rounded-lg border border-dashed border-border bg-muted p-4 text-sm sm:grid-cols-[auto_1fr]">
+                    <dt className="text-muted-foreground">Referensi pembayaran</dt>
+                    <dd className="break-all font-mono text-xs sm:text-sm">{booking.payment_reference}</dd>
+                    {booking.payment_method && (
+                        <>
+                            <dt className="text-muted-foreground">Metode</dt>
+                            <dd>{paymentMethods[booking.payment_method] ?? booking.payment_method}</dd>
+                        </>
+                    )}
+                    <dt className="text-muted-foreground">Dibayar</dt>
+                    <dd>{booking.paid_at}</dd>
+                    {status === 'CANCELLED' && (
+                        <>
+                            <dt className="text-muted-foreground">Refund simulasi</dt>
+                            <dd className="font-mono font-semibold text-success">{money.format(booking.refund)}</dd>
+                        </>
+                    )}
+                </dl>
+            )}
+
+            {(status === 'CONFIRMED' || canCancel) && (
+                <div className="flex flex-wrap items-center gap-3">
+                    {status === 'CONFIRMED' && (
+                        <a href="#tiket" className={`${secondary} gap-2`}>
+                            <Ticket aria-hidden="true" />
+                            Lihat e-ticket
+                        </a>
+                    )}
+
+                    {canCancel && (
+                        <>
                             <button
-                                disabled={processing}
-                                className="min-h-10 text-sm font-medium text-red-700 underline"
+                                type="button"
+                                onClick={() => setConfirming(true)}
+                                className="inline-flex min-h-11 items-center text-sm font-semibold text-destructive underline underline-offset-4"
                             >
                                 Batalkan reservasi
                             </button>
-                        )}
-                    </Form>
-                )}
-            </div>
+
+                            <Dialog open={confirming} onOpenChange={setConfirming}>
+                                <DialogContent>
+                                    <DialogHeader>
+                                        <DialogTitle>Batalkan reservasi ini?</DialogTitle>
+                                        <DialogDescription>
+                                            {status === 'CONFIRMED'
+                                                ? `Seluruh tiket dibatalkan dan kursi dilepas. Estimasi refund simulasi ${money.format(estimatedRefund)} (biaya pembatalan ${feePercent}%). Nilai final dihitung server.`
+                                                : 'Reservasi beserta seluruh tiketnya dibatalkan dan kursi dilepas. Tidak ada refund untuk reservasi yang belum dibayar.'}
+                                        </DialogDescription>
+                                    </DialogHeader>
+                                    <DialogFooter>
+                                        <button
+                                            type="button"
+                                            className={secondary}
+                                            onClick={() => setConfirming(false)}
+                                        >
+                                            Kembali
+                                        </button>
+                                        <Form action={`/reservations/${booking.id}/cancel`} method="post">
+                                            {({ processing }) => (
+                                                <button
+                                                    disabled={processing}
+                                                    className="inline-flex min-h-11 items-center justify-center rounded-md bg-destructive px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                                                >
+                                                    {processing ? 'Memproses…' : 'Ya, batalkan'}
+                                                </button>
+                                            )}
+                                        </Form>
+                                    </DialogFooter>
+                                </DialogContent>
+                            </Dialog>
+                        </>
+                    )}
+                </div>
+            )}
         </article>
     );
 }

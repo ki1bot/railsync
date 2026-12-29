@@ -69,9 +69,9 @@ function SeatMesh({
     onSelect: () => void;
     onHover: (label: string | null) => void;
 }) {
-    const baseColor = active ? '#174b79' : hovered && allowed ? '#2563eb' : colors[seat.status];
-    const headrestColor = active ? '#103556' : hovered && allowed ? '#1d4ed8' : '#dde4eb';
-    const emissive = active ? '#174b79' : hovered && allowed ? '#3b82f6' : '#000000';
+    const baseColor = active ? '#002852' : hovered && allowed ? '#123e72' : colors[seat.status];
+    const headrestColor = active ? '#001a38' : hovered && allowed ? '#123e72' : '#dde4eb';
+    const emissive = active ? '#002852' : hovered && allowed ? '#86aae5' : '#000000';
     const emissiveIntensity = active ? 0.25 : hovered && allowed ? 0.28 : 0;
 
     return (
@@ -187,7 +187,7 @@ export default function SeatScene({ seats, selected, count, disabled, onSelect }
                     <Block
                         position={[0, 1.52, -layout.length / 2 + 0.18]}
                         scale={[2.1, 0.22, 0.06]}
-                        color="#17344f"
+                        color="#002852"
                         roughness={0.5}
                     />
 
@@ -270,12 +270,12 @@ export default function SeatScene({ seats, selected, count, disabled, onSelect }
                                 onMouseLeave={() => setHoveredLabel((prev) => (prev === seat.label ? null : prev))}
                                 onFocus={() => setHoveredLabel(seat.label)}
                                 onBlur={() => setHoveredLabel((prev) => (prev === seat.label ? null : prev))}
-                                className={`pointer-events-auto absolute left-0 top-0 min-h-6 min-w-7 rounded border px-1 text-[10px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                                className={`pointer-events-auto absolute left-0 top-0 min-h-6 min-w-7 rounded border px-1 text-[10px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                                     active
-                                        ? 'border-white bg-[#174b79] text-white'
+                                        ? 'border-white bg-primary text-primary-foreground'
                                         : isHovered
-                                          ? 'border-[#174b79] bg-blue-50 text-[#174b79]'
-                                          : 'border-slate-300 bg-white text-slate-800'
+                                          ? 'border-primary bg-accent text-primary'
+                                          : 'border-border bg-card text-foreground'
                                 }`}
                             >
                                 {seat.label}
@@ -286,8 +286,8 @@ export default function SeatScene({ seats, selected, count, disabled, onSelect }
                 </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2">
-                <p className="text-xs text-slate-600" role="status">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-3 py-2">
+                <p className="text-xs text-muted-foreground" role="status">
                     {hoveredSeat
                         ? `Kursi ${hoveredSeat.label} · ${selected.includes(hoveredSeat.label) ? 'Dipilih' : labels[hoveredSeat.status]}`
                         : 'Arah perjalanan ke bagian depan gerbong'}

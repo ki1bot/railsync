@@ -28,7 +28,7 @@ export default memo(function RailwayExperience({
     const [cameraView, setCameraView] = useState<CameraView>('platform');
 
     return (
-        <figure className="overflow-hidden rounded-lg border border-slate-200 bg-white text-slate-900 print:hidden">
+        <figure className="overflow-hidden rounded-lg border border-border bg-card text-foreground print:hidden">
             {enabled && (
                 <SceneFrame
                     label={departing ? 'Animasi keberangkatan setelah pembayaran' : 'Stasiun kereta tiga dimensi'}
@@ -37,11 +37,11 @@ export default memo(function RailwayExperience({
                     <RailwayScene paused={paused} departing={departing} cameraView={cameraView} tripKey={tripKey} />
                 </SceneFrame>
             )}
-            <figcaption className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-sm sm:px-6">
+            <figcaption className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted px-4 py-3 text-sm sm:px-6">
                 <div className="min-w-0">
-                    <p className="font-semibold text-[#172c40]">{train ?? 'RailSync · Perjalanan dimulai di sini'}</p>
-                    {description && <p className="my-1 max-w-2xl text-sm text-slate-700">{description}</p>}
-                    <p className="text-xs text-slate-600">Ilustrasi rangkaian, bukan pelacakan langsung.</p>
+                    <p className="font-semibold text-primary">{train ?? 'RailSync · Perjalanan dimulai di sini'}</p>
+                    {description && <p className="my-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+                    <p className="text-xs text-muted-foreground">Ilustrasi rangkaian, bukan pelacakan langsung.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {enabled && !departing && (
@@ -52,10 +52,10 @@ export default memo(function RailwayExperience({
                                     type="button"
                                     aria-pressed={cameraView === option.id}
                                     onClick={() => setCameraView(option.id)}
-                                    className={`min-h-11 rounded-md border px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b79] ${
+                                    className={`min-h-11 rounded-md border px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                                         cameraView === option.id
-                                            ? 'border-[#174b79] bg-[#174b79] text-white'
-                                            : 'border-slate-300 bg-white text-[#174b79] hover:bg-slate-50'
+                                            ? 'border-primary bg-primary text-primary-foreground'
+                                            : 'border-border bg-card text-primary hover:bg-muted'
                                     }`}
                                 >
                                     {option.label}

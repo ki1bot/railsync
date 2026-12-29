@@ -1,16 +1,22 @@
 import { Link } from '@inertiajs/react';
+import { cn } from 'cn';
+import { TrainFront } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export const field =
-    'mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b79]';
+import { buttonVariants } from '@/components/ui/button';
+import { cardSurface } from '@/components/ui/card';
+import { inputStyles } from '@/components/ui/input';
 
-export const primary =
-    'inline-flex min-h-11 items-center justify-center rounded-md bg-[#174b79] px-4 py-2 text-sm font-semibold text-white hover:bg-[#123b60] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b79] disabled:cursor-not-allowed disabled:opacity-50';
+export const field = `mt-1 block ${inputStyles}`;
 
-export const secondary =
-    'inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-[#174b79] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174b79] disabled:opacity-50';
+export const primary = cn(buttonVariants());
 
-export const panel = 'rounded-lg border border-slate-200 bg-white';
+export const secondary = cn(buttonVariants({ variant: 'outline' }));
+
+export const panel = cardSurface;
+
+const navigationLink =
+    'inline-flex min-h-11 items-center border-b-2 border-transparent px-1 text-sm font-semibold text-primary transition-colors duration-100 hover:border-secondary focus-visible:rounded-sm';
 
 export const money = new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -30,44 +36,42 @@ export function RailShell({
     operator?: boolean;
 }) {
     return (
-        <main id="konten" className="min-h-screen bg-[#f3f5f7] font-sans text-[#172c40]">
+        <div id="konten" className="flex min-h-dvh flex-col bg-background font-sans text-foreground">
             <a
                 href="#isi-halaman"
-                className="sr-only focus:not-sr-only focus:block focus:bg-white focus:p-4 focus:text-[#174b79]"
+                className="sr-only focus:not-sr-only focus:block focus:bg-primary focus:p-4 focus:text-primary-foreground"
             >
                 Lewati navigasi
             </a>
-            <header className="border-b border-slate-200 bg-white print:hidden">
-                <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-                    <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#174b79]">
-                        <span aria-hidden="true" className="border-l-4 border-r-4 border-[#e28c31] px-1">
-                            RS
-                        </span>
+            <header className="border-b border-border bg-card print:hidden">
+                <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+                    <Link
+                        href="/"
+                        className="inline-flex min-h-11 shrink-0 items-center gap-2 font-heading text-xl font-bold tracking-tight text-primary"
+                    >
+                        <TrainFront aria-hidden="true" className="size-6" strokeWidth={1.8} />
                         RailSync
                     </Link>
 
-                    <nav
-                        aria-label="Navigasi utama"
-                        className="flex flex-wrap items-center gap-4 text-sm font-semibold"
-                    >
-                        <Link href="/" className="hover:underline">
+                    <nav aria-label="Navigasi utama" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <Link href="/" className={navigationLink}>
                             Perjalanan
                         </Link>
 
                         {signed && (
-                            <Link href="/#reservasi" className="hover:underline">
+                            <Link href="/#reservasi" className={navigationLink}>
                                 Reservasi
                             </Link>
                         )}
 
                         {admin && (
-                            <Link href="/admin" className="hover:underline">
+                            <Link href="/admin" className={navigationLink}>
                                 Operasional
                             </Link>
                         )}
 
                         {(admin || operator) && (
-                            <Link href="/admin/data" className="hover:underline">
+                            <Link href="/admin/data" className={navigationLink}>
                                 Data
                             </Link>
                         )}
@@ -79,14 +83,16 @@ export function RailShell({
                 </div>
             </header>
 
-            <div id="isi-halaman" tabIndex={-1}>
+            <main id="isi-halaman" tabIndex={-1} className="min-w-0 flex-1">
                 {children}
-            </div>
+            </main>
 
-            <footer className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-600 sm:px-6 print:hidden">
-                RailSync · Sistem reservasi kereta simulasi
+            <footer className="border-t border-border bg-card print:hidden">
+                <div className="mx-auto max-w-6xl px-4 py-6 text-xs leading-5 text-muted-foreground sm:px-6">
+                    RailSync · Sistem reservasi kereta simulasi
+                </div>
             </footer>
-        </main>
+        </div>
     );
 }
 
@@ -94,7 +100,7 @@ export function Notice({ value }: { value: unknown }) {
     return typeof value === 'string' ? (
         <p
             role="status"
-            className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            className="rounded-md border border-success bg-success-container px-4 py-3 text-sm leading-5 text-success"
         >
             {value}
         </p>
@@ -103,7 +109,10 @@ export function Notice({ value }: { value: unknown }) {
 
 export function Errors({ errors }: { errors: Record<string, unknown> }) {
     return Object.keys(errors).length ? (
-        <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <div
+            role="alert"
+            className="space-y-1 rounded-md border border-destructive bg-error-container px-4 py-3 text-sm leading-5 text-destructive"
+        >
             {Object.entries(errors).map(([key, value]) => (
                 <p key={key}>{String(value)}</p>
             ))}

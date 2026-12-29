@@ -45,13 +45,13 @@ function TrainCarriage({
                 roughness={0.42}
                 metalness={0.22}
             />
-            <Block position={[0, 2.16, 0]} scale={[6.06, 0.2, 1.62]} color="#17344f" roughness={0.5} metalness={0.25} />
+            <Block position={[0, 2.16, 0]} scale={[6.06, 0.2, 1.62]} color="#002852" roughness={0.5} metalness={0.25} />
             <Block position={[0, 2.29, 0]} scale={[4.4, 0.14, 1.12]} color="#cbd5e1" roughness={0.6} metalness={0.2} />
-            <Block position={[0, 0.94, 0]} scale={[6.13, 0.22, 1.75]} color="#174b79" roughness={0.4} metalness={0.2} />
+            <Block position={[0, 0.94, 0]} scale={[6.13, 0.22, 1.75]} color="#123e72" roughness={0.4} metalness={0.2} />
             <Block
                 position={[0, 0.79, 0]}
                 scale={[6.14, 0.06, 1.76]}
-                color="#e28c31"
+                color="#ff6f3c"
                 roughness={0.45}
                 metalness={0.15}
             />
@@ -159,14 +159,14 @@ function TrainCarriage({
                     <Block
                         position={[dir * 0.44, 0.94, 0]}
                         scale={[0.98, 0.22, 1.69]}
-                        color="#174b79"
+                        color="#123e72"
                         roughness={0.4}
                         metalness={0.2}
                     />
                     <Block
                         position={[dir * 0.45, 0.79, 0]}
                         scale={[1.0, 0.06, 1.7]}
-                        color="#e28c31"
+                        color="#ff6f3c"
                         roughness={0.45}
                         metalness={0.15}
                     />
@@ -278,14 +278,14 @@ export function Station() {
             <Block
                 position={[-2.5, 3.85, -7.2]}
                 scale={[20.2, 0.28, 3.1]}
-                color="#17344f"
+                color="#002852"
                 roughness={0.55}
                 metalness={0.2}
             />
             <Block
                 position={[-2.5, 3.55, -5.96]}
                 scale={[8.6, 0.36, 0.08]}
-                color="#174b79"
+                color="#123e72"
                 roughness={0.5}
                 metalness={0.2}
             />
@@ -308,7 +308,7 @@ export function Station() {
             <Block
                 position={[0, 4.06, -1.32]}
                 scale={[32, 0.22, 0.12]}
-                color="#17344f"
+                color="#002852"
                 roughness={0.5}
                 metalness={0.25}
             />
@@ -322,7 +322,7 @@ export function Station() {
                     <Block
                         position={[0, 2.3, 0]}
                         scale={[0.18, 3.6, 0.18]}
-                        color="#17344f"
+                        color="#002852"
                         roughness={0.45}
                         metalness={0.45}
                     />

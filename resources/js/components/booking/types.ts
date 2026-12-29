@@ -104,8 +104,8 @@ export const statuses: Record<string, string> = {
 };
 
 export const seatColors: Record<Seat['status'], string> = {
-    AVAILABLE: 'border-slate-300 bg-white text-[#174b79] hover:border-[#174b79]',
-    HELD: 'border-amber-200 bg-amber-50 text-amber-900',
-    BOOKED: 'border-slate-300 bg-slate-200 text-slate-700',
-    UNAVAILABLE: 'border-slate-200 bg-slate-100 text-slate-500 line-through',
+    AVAILABLE: 'border-input bg-card text-primary hover:border-primary hover:bg-accent',
+    HELD: 'border-warning bg-warning-container text-warning',
+    BOOKED: 'border-border bg-surface-container text-muted-foreground',
+    UNAVAILABLE: 'border-destructive bg-error-container text-destructive',
 };

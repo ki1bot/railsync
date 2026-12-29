@@ -2,6 +2,8 @@
 *.md
 *.txt
 
+/design-references
+
 .DS_Store
 Thumbs.db
 

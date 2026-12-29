@@ -1,11 +1,16 @@
-import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { QRCodeSVG } from 'qrcode.react';
+import { Head, usePage } from '@inertiajs/react';
+import { TrainFront } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { Errors, field, money, Notice, panel, primary, RailShell, secondary } from '@/components/RailShell';
+import { Errors, money, Notice, panel, RailShell } from '@/components/RailShell';
 import BookingRow from '@/components/booking/BookingRow';
+import BookingSteps from '@/components/booking/BookingSteps';
 import InspectorSection from '@/components/booking/InspectorSection';
+import SearchForm from '@/components/booking/SearchForm';
 import SeatForm from '@/components/booking/SeatForm';
+import TicketSection from '@/components/booking/TicketSection';
+import TripList from '@/components/booking/TripList';
+import { Badge } from '@/components/ui/badge';
 import { paymentMethods, statuses } from '@/components/booking/types';
 import type {
     Booking,
@@ -49,20 +54,24 @@ export default function Welcome(p: Props) {
         elapsed: 0,
     });
 
-    const [origin, setOrigin] = useState(p.filters.origin);
-    const [destination, setDestination] = useState(p.filters.destination);
-
-    const [sort, setSort] = useState('departure');
-
-    const invalidRoute = origin !== '' && origin === destination;
+    const [bookingTab, setBookingTab] = useState<'all' | 'active' | 'history'>('all');
 
     const selectedTrip = p.trips.find((trip) => trip.id === p.trip);
 
-    const trips = sort === 'price' ? [...p.trips].sort((a, b) => a.fare - b.fare || a.id - b.id) : p.trips;
-
-    const activeStations = p.stations.filter((s) => s.active !== false);
-
     const now = p.serverUnix + (clock.base === p.serverUnix ? clock.elapsed : 0);
+
+    const isPendingActive = (b: Booking) => b.status === 'PENDING_PAYMENT' && b.deadline_unix > now;
+    const activeBookings = p.bookings.filter((b) => isPendingActive(b) || b.status === 'CONFIRMED');
+    const historyBookings = p.bookings.filter((b) => !isPendingActive(b) && b.status !== 'CONFIRMED');
+    const visibleBookings =
+        bookingTab === 'active' ? activeBookings : bookingTab === 'history' ? historyBookings : p.bookings;
+    const currentStep: 1 | 2 | 3 | 4 = selectedTrip
+        ? 2
+        : p.bookings.some(isPendingActive)
+          ? 3
+          : p.tickets.some((t) => t.status === 'ISSUED')
+            ? 4
+            : 1;
 
     useEffect(() => {
         const start = performance.now();
@@ -85,26 +94,31 @@ export default function Welcome(p: Props) {
         <RailShell signed={p.signed} admin={p.admin} operator={p.operator}>
             <Head title="Cari perjalanan kereta" />
 
-            <div className="bg-[#17344f] text-white print:hidden">
-                <div className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
-                    <p className="mb-3 text-xs font-medium uppercase tracking-[0.2em] text-slate-300">
-                        RailSync / Railway experience
+            <section className="bg-primary text-primary-foreground print:hidden">
+                <div className="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14 sm:pb-24">
+                    <p className="inline-flex items-center gap-2 rounded-full bg-primary-container px-3 py-1 text-xs font-semibold text-primary-container-foreground">
+                        <TrainFront aria-hidden="true" className="size-3.5" />
+                        Simulasi reservasi kereta api
                     </p>
-                    <h1 className="max-w-xl text-3xl font-semibold tracking-tight sm:text-5xl">
-                        Perjalanan berikutnya, dimulai di sini.
+                    <h1 className="mt-4 max-w-2xl font-heading text-display-mobile font-bold sm:text-display">
+                        Pesan tiket kereta api dengan ketersediaan kursi presisi
                     </h1>
-
-                    <p className="mt-2 text-sm text-slate-200">Pilih rute dan tanggal keberangkatan.</p>
-                    <a
-                        href="#pencarian"
-                        className="mt-5 inline-flex min-h-11 items-center border-b border-slate-400 text-sm font-semibold"
-                    >
-                        Cari perjalanan ↓
-                    </a>
+                    <p className="mt-3 max-w-xl text-base text-primary-container-foreground">
+                        Cari jadwal, pilih kursi langsung dari denah, lalu selesaikan pembayaran simulasi sebelum batas
+                        waktu berakhir.
+                    </p>
                 </div>
-            </div>
+            </section>
 
-            <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6">
+            <div className="mx-auto grid max-w-6xl gap-6 px-4 pb-8 sm:px-6">
+                <section
+                    id="pencarian"
+                    aria-label="Cari perjalanan"
+                    className={`${panel} relative -mt-12 scroll-mt-4 p-4 sm:p-6 print:hidden`}
+                >
+                    <SearchForm stations={p.stations} filters={p.filters} maximum={p.maximum} />
+                </section>
+
                 {typeof flash?.error === 'string' && (
                     <div className="print:hidden">
                         <Errors errors={{ error: flash.error }} />
@@ -117,85 +131,11 @@ export default function Welcome(p: Props) {
                     </div>
                 )}
 
-                <section
-                    id="pencarian"
-                    aria-label="Cari perjalanan"
-                    className={`${panel} scroll-mt-4 p-4 sm:p-5 print:hidden`}
-                >
-                    <Form
-                        action="/"
-                        method="get"
-                        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_110px_auto]"
-                    >
-                        {({ processing }) => (
-                            <>
-                                <label className="text-sm font-medium">
-                                    Asal
-                                    <select
-                                        name="origin"
-                                        value={origin}
-                                        onChange={(e) => setOrigin(e.target.value)}
-                                        className={field}
-                                    >
-                                        <option value="">Semua stasiun</option>
+                <div className="print:hidden">
+                    <BookingSteps current={currentStep} />
+                </div>
 
-                                        {activeStations.map((s) => (
-                                            <option key={s.code} value={s.code}>
-                                                {s.name} ({s.code})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-
-                                <label className="text-sm font-medium">
-                                    Tujuan
-                                    <select
-                                        name="destination"
-                                        value={destination}
-                                        onChange={(e) => setDestination(e.target.value)}
-                                        className={field}
-                                    >
-                                        <option value="">Semua stasiun</option>
-
-                                        {activeStations.map((s) => (
-                                            <option key={s.code} value={s.code}>
-                                                {s.name} ({s.code})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-
-                                <label className="text-sm font-medium">
-                                    Tanggal
-                                    <input type="date" name="date" defaultValue={p.filters.date} className={field} />
-                                </label>
-
-                                <label className="text-sm font-medium">
-                                    Penumpang
-                                    <input
-                                        type="number"
-                                        name="count"
-                                        className={field}
-                                        min={1}
-                                        max={p.maximum}
-                                        defaultValue={p.filters.count}
-                                        required
-                                    />
-                                </label>
-
-                                <button className={primary} disabled={processing || invalidRoute}>
-                                    {processing ? 'Mencari…' : 'Cari jadwal'}
-                                </button>
-                            </>
-                        )}
-                    </Form>
-
-                    {invalidRoute && (
-                        <p role="alert" className="mt-3 text-sm text-red-700">
-                            Stasiun asal dan tujuan harus berbeda.
-                        </p>
-                    )}
-                </section>
+                <TripList trips={p.trips} stations={p.stations} filters={p.filters} selected={p.trip} />
 
                 <RailwayExperience
                     train={selectedTrip?.train}
@@ -206,81 +146,6 @@ export default function Welcome(p: Props) {
                             : undefined
                     }
                 />
-
-                <section className={`${panel} print:hidden`} aria-labelledby="jadwal">
-                    <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
-                        <div>
-                            <h2 id="jadwal" className="text-xl font-semibold">
-                                Jadwal perjalanan
-                            </h2>
-
-                            <p className="text-sm text-slate-600">{trips.length} perjalanan ditampilkan</p>
-                        </div>
-
-                        <label className="text-sm">
-                            Urutkan
-                            <select className={field} value={sort} onChange={(e) => setSort(e.target.value)}>
-                                <option value="departure">Keberangkatan</option>
-                                <option value="price">Harga terendah</option>
-                            </select>
-                        </label>
-                    </div>
-
-                    {!trips.length && (
-                        <p className="border-t p-6 text-sm text-slate-600">
-                            Tidak ada jadwal dengan kriteria pencarian tersebut. Coba tanggal atau rute lain.
-                        </p>
-                    )}
-
-                    {trips.map((t) => (
-                        <article
-                            key={t.id}
-                            className="grid gap-4 border-t border-slate-200 p-4 sm:p-5 lg:grid-cols-[1fr_1.3fr_auto] lg:items-center"
-                        >
-                            <div>
-                                <h3 className="text-lg font-semibold">{t.train}</h3>
-
-                                <p className="text-sm text-slate-600">{t.free} kursi tersedia</p>
-                            </div>
-
-                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                                <div>
-                                    <strong className="block">{station(t.origin)}</strong>
-
-                                    <span className="text-sm text-slate-600">{t.departure}</span>
-                                </div>
-
-                                <span aria-hidden="true" className="text-slate-400">
-                                    →
-                                </span>
-
-                                <div>
-                                    <strong className="block">{station(t.destination)}</strong>
-
-                                    <span className="text-sm text-slate-600">{t.arrival}</span>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 lg:grid lg:text-right">
-                                <p className="font-semibold tabular-nums">
-                                    {money.format(t.fare)}{' '}
-                                    <span className="text-xs font-normal text-slate-600">/ orang</span>
-                                </p>
-
-                                <Link
-                                    className={p.trip === t.id ? secondary : primary}
-                                    href={`/?${new URLSearchParams({
-                                        ...p.filters,
-                                        count: String(p.filters.count),
-                                        trip: String(t.id),
-                                    })}#kursi`}
-                                >
-                                    {p.trip === t.id ? 'Dipilih' : 'Pilih kereta'}
-                                </Link>
-                            </div>
-                        </article>
-                    ))}
-                </section>
 
                 {selectedTrip && (
                     <section id="kursi" className={`${panel} scroll-mt-4 p-4 sm:p-5 print:hidden`}>
@@ -298,40 +163,95 @@ export default function Welcome(p: Props) {
 
                 {p.signed && (
                     <section id="reservasi" className={`${panel} scroll-mt-4 print:hidden`}>
-                        <h2 className="p-4 text-xl font-semibold sm:p-5">Reservasi saya</h2>
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6">
+                            <div>
+                                <h2 className="font-heading text-xl font-semibold">Reservasi saya</h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Kelola pembayaran simulasi, status reservasi, dan pembatalan.
+                                </p>
+                            </div>
+                            {!!p.bookings.length && (
+                                <div
+                                    role="tablist"
+                                    aria-label="Filter riwayat reservasi"
+                                    className="flex gap-1 rounded-md bg-muted p-1"
+                                >
+                                    {(
+                                        [
+                                            ['all', `Semua (${p.bookings.length})`],
+                                            ['active', `Aktif (${activeBookings.length})`],
+                                            ['history', `Riwayat (${historyBookings.length})`],
+                                        ] as const
+                                    ).map(([id, label]) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={bookingTab === id}
+                                            onClick={() => setBookingTab(id)}
+                                            className={`min-h-9 rounded px-3 text-xs font-semibold transition-colors duration-100 ${
+                                                bookingTab === id
+                                                    ? 'bg-card text-primary shadow-xs'
+                                                    : 'text-muted-foreground hover:text-foreground'
+                                            }`}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
 
-                        {!p.bookings.length && (
-                            <p className="border-t p-5 text-sm text-slate-600">Belum ada reservasi.</p>
+                        {!visibleBookings.length && (
+                            <p className="border-t border-border p-6 text-center text-sm text-muted-foreground">
+                                {p.bookings.length ? 'Tidak ada reservasi pada kategori ini.' : 'Belum ada reservasi.'}
+                            </p>
                         )}
 
-                        {p.bookings.map((booking) => (
-                            <BookingRow key={booking.id} booking={booking} now={now} feePercent={p.feePercent} />
+                        {visibleBookings.map((booking) => (
+                            <BookingRow
+                                key={booking.id}
+                                booking={booking}
+                                now={now}
+                                feePercent={p.feePercent}
+                                failure={p.paymentEvents?.find(
+                                    (ev) => ev.reservation === booking.id && ev.outcome === 'FAILED',
+                                )}
+                            />
                         ))}
 
                         {!!p.paymentEvents?.length && (
-                            <div className="border-t border-slate-200 p-4 sm:p-5">
-                                <h3 className="mb-3 text-sm font-semibold">Riwayat percobaan pembayaran</h3>
+                            <div className="border-t border-border p-4 sm:p-6">
+                                <h3 className="mb-3 font-heading text-sm font-semibold">
+                                    Riwayat percobaan pembayaran
+                                </h3>
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs">
-                                        <thead className="bg-slate-50">
+                                        <thead className="bg-muted text-muted-foreground">
                                             <tr>
-                                                <th className="p-2">Waktu (WIB)</th>
-                                                <th className="p-2">Reservasi</th>
-                                                <th className="p-2">Metode</th>
-                                                <th className="p-2">Hasil</th>
-                                                <th className="p-2">Nominal</th>
+                                                <th className="p-2.5 font-semibold">Waktu (WIB)</th>
+                                                <th className="p-2.5 font-semibold">Reservasi</th>
+                                                <th className="p-2.5 font-semibold">Metode</th>
+                                                <th className="p-2.5 font-semibold">Hasil</th>
+                                                <th className="p-2.5 font-semibold">Nominal</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {p.paymentEvents.map((ev) => (
-                                                <tr key={ev.id} className="border-t border-slate-200">
-                                                    <td className="whitespace-nowrap p-2">{ev.created}</td>
-                                                    <td className="p-2 font-mono">{ev.reservation.slice(0, 8)}</td>
-                                                    <td className="p-2">{paymentMethods[ev.method] ?? ev.method}</td>
-                                                    <td className="p-2 font-semibold">
-                                                        {statuses[ev.outcome] ?? ev.outcome}
+                                                <tr key={ev.id} className="border-t border-border">
+                                                    <td className="whitespace-nowrap p-2.5">{ev.created}</td>
+                                                    <td className="p-2.5 font-mono">{ev.reservation.slice(0, 8)}</td>
+                                                    <td className="p-2.5">{paymentMethods[ev.method] ?? ev.method}</td>
+                                                    <td className="p-2.5">
+                                                        <Badge
+                                                            variant={
+                                                                ev.outcome === 'SUCCEEDED' ? 'success' : 'destructive'
+                                                            }
+                                                        >
+                                                            {statuses[ev.outcome] ?? ev.outcome}
+                                                        </Badge>
                                                     </td>
-                                                    <td className="whitespace-nowrap p-2 tabular-nums">
+                                                    <td className="whitespace-nowrap p-2.5 font-mono tabular-nums">
                                                         {money.format(ev.amount)}
                                                     </td>
                                                 </tr>
@@ -344,65 +264,7 @@ export default function Welcome(p: Props) {
                     </section>
                 )}
 
-                {p.signed && (
-                    <section className={panel}>
-                        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
-                            <div>
-                                <h2 className="text-xl font-semibold">E-ticket saya</h2>
-                                <p className="text-xs text-slate-600">
-                                    Tiket simulasi, bukan dokumen perjalanan resmi operator kereta api.
-                                </p>
-                            </div>
-
-                            {!!p.tickets.length && (
-                                <button
-                                    type="button"
-                                    className={`${secondary} print:hidden`}
-                                    onClick={() => window.print()}
-                                >
-                                    Cetak tiket
-                                </button>
-                            )}
-                        </div>
-
-                        {!p.tickets.length && (
-                            <p className="border-t p-5 text-sm text-slate-600">
-                                Tiket diterbitkan setelah pembayaran berhasil.
-                            </p>
-                        )}
-
-                        {p.tickets.map((t) => (
-                            <article
-                                key={t.token}
-                                className="grid break-inside-avoid gap-4 border-t border-slate-200 p-4 sm:grid-cols-[1fr_auto] sm:p-5"
-                            >
-                                <div className="min-w-0 space-y-2">
-                                    <p className="text-lg font-semibold">
-                                        {t.train} · {statuses[t.status] ?? t.status}
-                                    </p>
-
-                                    <div className="text-sm">
-                                        <strong>
-                                            {station(t.origin)} → {station(t.destination)}
-                                        </strong>
-
-                                        <p>
-                                            {t.departure} → {t.arrival}
-                                        </p>
-                                    </div>
-
-                                    <p className="text-sm">
-                                        Penumpang: {t.passenger} · Kursi {t.seat} · Perjalanan #{t.trip}
-                                    </p>
-
-                                    <p className="break-all font-mono text-xs text-slate-600">Nomor tiket: {t.token}</p>
-                                </div>
-
-                                {t.status === 'ISSUED' && <QRCodeSVG value={t.token} size={128} marginSize={4} />}
-                            </article>
-                        ))}
-                    </section>
-                )}
+                {p.signed && <TicketSection tickets={p.tickets} stations={p.stations} />}
 
                 {p.inspector && <InspectorSection trips={p.inspectorTrips ?? []} inspections={p.inspections ?? []} />}
             </div>
