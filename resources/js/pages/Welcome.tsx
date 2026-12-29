@@ -3,349 +3,42 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 
 import { Errors, field, money, Notice, panel, primary, RailShell, secondary } from '@/components/RailShell';
-
-type Trip = {
-    id: number;
-    train: string;
-    origin: string;
-    destination: string;
-    departure: string;
-    arrival: string;
-    fare: number;
-    free: number;
-};
-
-type Seat = {
-    label: string;
-    status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'UNAVAILABLE';
-};
-
-type Booking = {
-    id: string;
-    train: string;
-    origin: string;
-    destination: string;
-    status: string;
-    total: number;
-    deadline: string;
-    deadline_unix: number;
-    can_cancel: boolean;
-    refund: number;
-    payment_reference: string;
-    paid_at: string;
-};
-
-type Ticket = {
-    token: string;
-    trip: number;
-    train: string;
-    origin: string;
-    destination: string;
-    departure: string;
-    arrival: string;
-    passenger: string;
-    seat: string;
-    status: string;
-};
-
-type Filters = {
-    origin: string;
-    destination: string;
-    date: string;
-    count: number;
-};
+import BookingRow from '@/components/booking/BookingRow';
+import InspectorSection from '@/components/booking/InspectorSection';
+import SeatForm from '@/components/booking/SeatForm';
+import { paymentMethods, statuses } from '@/components/booking/types';
+import type {
+    Booking,
+    Filters,
+    InspectionRecord,
+    InspectorTrip,
+    PaymentEvent,
+    Station,
+    Ticket,
+    Trip,
+} from '@/components/booking/types';
+import RailwayExperience from '@/components/railway/RailwayExperience';
+import type { Seat } from '@/components/railway/seat-layout';
 
 type Props = {
     signed: boolean;
     inspector: boolean;
     admin: boolean;
+    operator?: boolean;
     maximum: number;
+    feePercent?: number;
     serverUnix: number;
-    stations: { code: string; name: string }[];
+    stations: Station[];
     filters: Filters;
     trips: Trip[];
     trip: number;
     seats: Seat[];
     bookings: Booking[];
+    paymentEvents?: PaymentEvent[];
     tickets: Ticket[];
+    inspectorTrips?: InspectorTrip[];
+    inspections?: InspectionRecord[];
 };
-
-const statuses: Record<string, string> = {
-    AVAILABLE: 'Tersedia',
-    HELD: 'Ditahan',
-    BOOKED: 'Terisi',
-    UNAVAILABLE: 'Tidak tersedia',
-    PENDING_PAYMENT: 'Menunggu pembayaran',
-    CONFIRMED: 'Terkonfirmasi',
-    EXPIRED: 'Kedaluwarsa',
-    CANCELLED: 'Dibatalkan',
-    ISSUED: 'Tiket aktif',
-    CHECKED_IN: 'Sudah check-in',
-};
-
-const seatColors: Record<Seat['status'], string> = {
-    AVAILABLE: 'border-slate-300 bg-white text-[#174b79] hover:border-[#174b79]',
-    HELD: 'border-amber-200 bg-amber-50 text-amber-900',
-    BOOKED: 'border-slate-300 bg-slate-200 text-slate-700',
-    UNAVAILABLE: 'border-slate-200 bg-slate-100 text-slate-500 line-through',
-};
-
-function requestId() {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-
-    const hex = Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('');
-
-    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-}
-
-function SeatForm({ trip, seats, count, signed }: { trip: Trip; seats: Seat[]; count: number; signed: boolean }) {
-    const [names, setNames] = useState<Record<string, string>>({});
-    const [key, setKey] = useState('');
-
-    const selected = seats.filter((s) => s.status === 'AVAILABLE' && Object.hasOwn(names, s.label)).map((s) => s.label);
-
-    const preset = seats.length > 0 && seats.every((s) => /^\d+[A-D]$/.test(s.label));
-
-    const rows = Array.from(new Set(seats.map((s) => s.label.slice(0, -1))));
-
-    const byLabel = new Map(seats.map((s) => [s.label, s]));
-
-    function change(values: Record<string, string>) {
-        setNames(values);
-        setKey(requestId());
-    }
-
-    function seatButton(seat: Seat | undefined, fallback: string, processing: boolean) {
-        if (!seat) {
-            return <span key={fallback} aria-hidden="true" />;
-        }
-
-        const active = selected.includes(seat.label);
-
-        return (
-            <button
-                key={seat.label}
-                type="button"
-                aria-pressed={active}
-                aria-label={`Kursi ${seat.label}: ${active ? 'dipilih' : statuses[seat.status]}`}
-                disabled={!signed || processing || seat.status !== 'AVAILABLE' || (!active && selected.length >= count)}
-                className={`min-h-12 rounded-md border px-2 py-2 text-sm font-semibold disabled:cursor-default ${
-                    active ? 'border-[#174b79] bg-[#174b79] text-white' : seatColors[seat.status]
-                }`}
-                onClick={() => {
-                    const next = { ...names };
-
-                    if (active) {
-                        delete next[seat.label];
-                    } else {
-                        next[seat.label] = '';
-                    }
-
-                    change(next);
-                }}
-            >
-                {seat.label}
-
-                <span className="block text-[10px] font-normal">{active ? 'Dipilih' : statuses[seat.status]}</span>
-            </button>
-        );
-    }
-
-    return (
-        <Form action="/reservations" method="post" className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-            {({ processing, errors }) => (
-                <>
-                    <input type="hidden" name="trip" value={trip.id} />
-
-                    <input type="hidden" name="request_key" value={key} />
-
-                    <input
-                        type="hidden"
-                        name="people"
-                        value={JSON.stringify(
-                            selected.map((seat) => ({
-                                seat,
-                                name: names[seat],
-                            })),
-                        )}
-                    />
-
-                    <fieldset className="min-w-0 space-y-3" disabled={processing}>
-                        <legend className="font-semibold">
-                            {signed ? `Pilih ${count} kursi` : 'Ketersediaan kursi'}
-                        </legend>
-
-                        <div className="flex flex-wrap gap-2 text-xs">
-                            {Object.entries(seatColors).map(([status, color]) => (
-                                <span key={status} className={`rounded border px-2 py-1 ${color}`}>
-                                    {statuses[status]}
-                                </span>
-                            ))}
-
-                            <span className="rounded bg-[#174b79] px-2 py-1 text-white">Dipilih</span>
-                        </div>
-
-                        {preset ? (
-                            <div className="mx-auto max-w-md space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                                <div className="grid grid-cols-[1fr_1fr_24px_1fr_1fr] gap-2 text-center text-xs font-semibold">
-                                    <span>A</span>
-                                    <span>B</span>
-                                    <span />
-                                    <span>C</span>
-                                    <span>D</span>
-                                </div>
-
-                                {rows.map((row) => (
-                                    <div key={row} className="grid grid-cols-[1fr_1fr_24px_1fr_1fr] gap-2">
-                                        {seatButton(byLabel.get(row + 'A'), row + 'A', processing)}
-
-                                        {seatButton(byLabel.get(row + 'B'), row + 'B', processing)}
-
-                                        <span className="self-center text-center text-xs text-slate-500">{row}</span>
-
-                                        {seatButton(byLabel.get(row + 'C'), row + 'C', processing)}
-
-                                        {seatButton(byLabel.get(row + 'D'), row + 'D', processing)}
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                                {seats.map((seat) => seatButton(seat, seat.label, processing))}
-                            </div>
-                        )}
-                    </fieldset>
-
-                    <div className="space-y-4 rounded-md bg-slate-50 p-4">
-                        <h3 className="font-semibold">Data penumpang dan total</h3>
-
-                        <p className="text-sm text-slate-600">
-                            {selected.length} dari {count} kursi dipilih
-                        </p>
-
-                        {selected.map((seat) => (
-                            <label key={seat} className="block text-sm font-medium">
-                                Nama penumpang · {seat}
-                                <input
-                                    className={field}
-                                    value={names[seat]}
-                                    required
-                                    maxLength={120}
-                                    onChange={(e) =>
-                                        change({
-                                            ...names,
-                                            [seat]: e.target.value,
-                                        })
-                                    }
-                                />
-                            </label>
-                        ))}
-
-                        <div className="flex items-center justify-between border-t border-slate-200 pt-4">
-                            <span className="text-sm">Total sementara</span>
-
-                            <strong className="text-xl">{money.format(trip.fare * selected.length)}</strong>
-                        </div>
-
-                        <Errors errors={errors} />
-
-                        {signed ? (
-                            <button
-                                className={`${primary} w-full`}
-                                type="submit"
-                                disabled={
-                                    processing ||
-                                    selected.length !== count ||
-                                    selected.some((seat) => !names[seat].trim())
-                                }
-                            >
-                                {processing ? 'Memproses…' : 'Pesan kursi'}
-                            </button>
-                        ) : (
-                            <Link href="/login" className={`${primary} w-full`}>
-                                Masuk untuk memesan
-                            </Link>
-                        )}
-                    </div>
-                </>
-            )}
-        </Form>
-    );
-}
-
-function BookingRow({ booking, now }: { booking: Booking; now: number }) {
-    const left = Math.max(0, booking.deadline_unix - now);
-
-    const pending = booking.status === 'PENDING_PAYMENT' && left > 0;
-
-    const status = booking.status === 'PENDING_PAYMENT' && !pending ? 'EXPIRED' : booking.status;
-
-    const countdown = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-
-    return (
-        <article className="grid gap-4 border-t border-slate-200 p-4 sm:grid-cols-[1fr_auto] sm:p-5">
-            <div className="min-w-0 space-y-2">
-                <p className="text-lg font-semibold">{booking.train}</p>
-
-                <p className="text-sm">
-                    {booking.origin} → {booking.destination} · {statuses[status] ?? status}
-                </p>
-
-                <p className="break-all text-xs text-slate-600">Kode reservasi: {booking.id}</p>
-
-                {pending && (
-                    <p className="text-sm text-amber-900">
-                        Bayar sebelum {booking.deadline} · <strong className="tabular-nums">{countdown}</strong>
-                    </p>
-                )}
-
-                {booking.payment_reference && (
-                    <div className="space-y-1 text-sm text-slate-600">
-                        <p className="break-all">Referensi pembayaran: {booking.payment_reference}</p>
-
-                        <p>Dibayar: {booking.paid_at}</p>
-
-                        {status === 'CANCELLED' && <p>Refund simulasi: {money.format(booking.refund)}</p>}
-                    </div>
-                )}
-            </div>
-
-            <div className="grid content-start gap-2 sm:text-right">
-                <strong className="text-lg">{money.format(booking.total)}</strong>
-
-                {pending && (
-                    <Form action={`/reservations/${booking.id}/pay`} method="post">
-                        {({ processing }) => (
-                            <button disabled={processing} className={primary}>
-                                {processing ? 'Memproses…' : 'Bayar simulasi'}
-                            </button>
-                        )}
-                    </Form>
-                )}
-
-                {booking.can_cancel && (pending || status === 'CONFIRMED') && (
-                    <Form
-                        action={`/reservations/${booking.id}/cancel`}
-                        method="post"
-                        onBefore={() => window.confirm('Batalkan reservasi beserta seluruh tiketnya?')}
-                    >
-                        {({ processing }) => (
-                            <button
-                                disabled={processing}
-                                className="min-h-10 text-sm font-medium text-red-700 underline"
-                            >
-                                Batalkan reservasi
-                            </button>
-                        )}
-                    </Form>
-                )}
-            </div>
-        </article>
-    );
-}
 
 export default function Welcome(p: Props) {
     const flash = usePage().flash;
@@ -367,6 +60,8 @@ export default function Welcome(p: Props) {
 
     const trips = sort === 'price' ? [...p.trips].sort((a, b) => a.fare - b.fare || a.id - b.id) : p.trips;
 
+    const activeStations = p.stations.filter((s) => s.active !== false);
+
     const now = p.serverUnix + (clock.base === p.serverUnix ? clock.elapsed : 0);
 
     useEffect(() => {
@@ -387,14 +82,25 @@ export default function Welcome(p: Props) {
     }
 
     return (
-        <RailShell signed={p.signed} admin={p.admin}>
+        <RailShell signed={p.signed} admin={p.admin} operator={p.operator}>
             <Head title="Cari perjalanan kereta" />
 
             <div className="bg-[#17344f] text-white print:hidden">
                 <div className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
-                    <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Pesan tiket kereta</h1>
+                    <p className="mb-3 text-xs font-medium uppercase tracking-[0.2em] text-slate-300">
+                        RailSync / Railway experience
+                    </p>
+                    <h1 className="max-w-xl text-3xl font-semibold tracking-tight sm:text-5xl">
+                        Perjalanan berikutnya, dimulai di sini.
+                    </h1>
 
                     <p className="mt-2 text-sm text-slate-200">Pilih rute dan tanggal keberangkatan.</p>
+                    <a
+                        href="#pencarian"
+                        className="mt-5 inline-flex min-h-11 items-center border-b border-slate-400 text-sm font-semibold"
+                    >
+                        Cari perjalanan ↓
+                    </a>
                 </div>
             </div>
 
@@ -411,7 +117,11 @@ export default function Welcome(p: Props) {
                     </div>
                 )}
 
-                <section className={`${panel} p-4 sm:p-5 print:hidden`}>
+                <section
+                    id="pencarian"
+                    aria-label="Cari perjalanan"
+                    className={`${panel} scroll-mt-4 p-4 sm:p-5 print:hidden`}
+                >
                     <Form
                         action="/"
                         method="get"
@@ -429,7 +139,7 @@ export default function Welcome(p: Props) {
                                     >
                                         <option value="">Semua stasiun</option>
 
-                                        {p.stations.map((s) => (
+                                        {activeStations.map((s) => (
                                             <option key={s.code} value={s.code}>
                                                 {s.name} ({s.code})
                                             </option>
@@ -447,7 +157,7 @@ export default function Welcome(p: Props) {
                                     >
                                         <option value="">Semua stasiun</option>
 
-                                        {p.stations.map((s) => (
+                                        {activeStations.map((s) => (
                                             <option key={s.code} value={s.code}>
                                                 {s.name} ({s.code})
                                             </option>
@@ -486,6 +196,16 @@ export default function Welcome(p: Props) {
                         </p>
                     )}
                 </section>
+
+                <RailwayExperience
+                    train={selectedTrip?.train}
+                    tripKey={selectedTrip?.id}
+                    description={
+                        selectedTrip
+                            ? `${station(selectedTrip.origin)} → ${station(selectedTrip.destination)} · ${selectedTrip.departure} sampai ${selectedTrip.arrival} · ${money.format(selectedTrip.fare)} / orang · ${selectedTrip.free} kursi tersedia`
+                            : undefined
+                    }
+                />
 
                 <section className={`${panel} print:hidden`} aria-labelledby="jadwal">
                     <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
@@ -542,7 +262,7 @@ export default function Welcome(p: Props) {
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-2 lg:grid lg:text-right">
-                                <p className="font-semibold">
+                                <p className="font-semibold tabular-nums">
                                     {money.format(t.fare)}{' '}
                                     <span className="text-xs font-normal text-slate-600">/ orang</span>
                                 </p>
@@ -585,15 +305,54 @@ export default function Welcome(p: Props) {
                         )}
 
                         {p.bookings.map((booking) => (
-                            <BookingRow key={booking.id} booking={booking} now={now} />
+                            <BookingRow key={booking.id} booking={booking} now={now} feePercent={p.feePercent} />
                         ))}
+
+                        {!!p.paymentEvents?.length && (
+                            <div className="border-t border-slate-200 p-4 sm:p-5">
+                                <h3 className="mb-3 text-sm font-semibold">Riwayat percobaan pembayaran</h3>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="bg-slate-50">
+                                            <tr>
+                                                <th className="p-2">Waktu (WIB)</th>
+                                                <th className="p-2">Reservasi</th>
+                                                <th className="p-2">Metode</th>
+                                                <th className="p-2">Hasil</th>
+                                                <th className="p-2">Nominal</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {p.paymentEvents.map((ev) => (
+                                                <tr key={ev.id} className="border-t border-slate-200">
+                                                    <td className="whitespace-nowrap p-2">{ev.created}</td>
+                                                    <td className="p-2 font-mono">{ev.reservation.slice(0, 8)}</td>
+                                                    <td className="p-2">{paymentMethods[ev.method] ?? ev.method}</td>
+                                                    <td className="p-2 font-semibold">
+                                                        {statuses[ev.outcome] ?? ev.outcome}
+                                                    </td>
+                                                    <td className="whitespace-nowrap p-2 tabular-nums">
+                                                        {money.format(ev.amount)}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
                     </section>
                 )}
 
                 {p.signed && (
                     <section className={panel}>
                         <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
-                            <h2 className="text-xl font-semibold">E-ticket saya</h2>
+                            <div>
+                                <h2 className="text-xl font-semibold">E-ticket saya</h2>
+                                <p className="text-xs text-slate-600">
+                                    Tiket simulasi, bukan dokumen perjalanan resmi operator kereta api.
+                                </p>
+                            </div>
 
                             {!!p.tickets.length && (
                                 <button
@@ -636,7 +395,7 @@ export default function Welcome(p: Props) {
                                         Penumpang: {t.passenger} · Kursi {t.seat} · Perjalanan #{t.trip}
                                     </p>
 
-                                    <p className="break-all text-xs text-slate-600">Nomor tiket: {t.token}</p>
+                                    <p className="break-all font-mono text-xs text-slate-600">Nomor tiket: {t.token}</p>
                                 </div>
 
                                 {t.status === 'ISSUED' && <QRCodeSVG value={t.token} size={128} marginSize={4} />}
@@ -645,37 +404,7 @@ export default function Welcome(p: Props) {
                     </section>
                 )}
 
-                {p.inspector && (
-                    <section className={`${panel} p-4 sm:p-5 print:hidden`}>
-                        <h2 className="mb-4 text-xl font-semibold">Validasi tiket</h2>
-
-                        <Form
-                            action="/inspection"
-                            method="post"
-                            className="grid items-end gap-3 sm:grid-cols-[160px_1fr_auto]"
-                        >
-                            {({ processing, errors }) => (
-                                <>
-                                    <label className="text-sm font-medium">
-                                        ID perjalanan
-                                        <input className={field} type="number" name="trip" min={1} required />
-                                    </label>
-
-                                    <label className="text-sm font-medium">
-                                        Kode tiket
-                                        <input className={field} name="token" required />
-                                    </label>
-
-                                    <button disabled={processing} className={primary}>
-                                        {processing ? 'Memvalidasi…' : 'Check-in'}
-                                    </button>
-
-                                    <Errors errors={errors} />
-                                </>
-                            )}
-                        </Form>
-                    </section>
-                )}
+                {p.inspector && <InspectorSection trips={p.inspectorTrips ?? []} inspections={p.inspections ?? []} />}
             </div>
         </RailShell>
     );

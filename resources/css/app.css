@@ -140,4 +140,14 @@
     html {
         @apply font-mono;
     }
+    a[href],
+    button:not(:disabled),
+    select:not(:disabled),
+    summary {
+        cursor: pointer;
+    }
+    button:disabled,
+    select:disabled {
+        cursor: not-allowed;
+    }
 }

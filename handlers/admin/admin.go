@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"app/models"
@@ -32,28 +33,42 @@ type Audit struct {
 type Payment struct {
 	Reference   string `json:"reference"`
 	Reservation string `json:"reservation"`
+	Method      string `json:"method"`
 	Amount      int64  `json:"amount"`
 	PaidAt      string `json:"paid_at"`
 }
 
+type PaymentEventRow struct {
+	ID          int64  `json:"id"`
+	Reservation string `json:"reservation"`
+	Method      string `json:"method"`
+	Outcome     string `json:"outcome"`
+	Amount      int64  `json:"amount"`
+	Reason      string `json:"reason"`
+	Created     string `json:"created"`
+}
+
+type SystemAuditRow struct {
+	ID         int64  `json:"id"`
+	Actor      string `json:"actor"`
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+	Action     string `json:"action"`
+	Created    string `json:"created"`
+}
+
+type SettingsRow struct {
+	MaxPassengers        int `json:"max_passengers"`
+	HoldMinutes          int `json:"hold_minutes"`
+	BookingCutoffMinutes int `json:"booking_cutoff_minutes"`
+	CheckinMinutes       int `json:"checkin_minutes"`
+	CancelMinutes        int `json:"cancel_minutes"`
+	FeePercent           int `json:"fee_percent"`
+}
+
 func Index(r *web.Request) *web.Response {
-	user := models.CurrentUser(r)
-
-	if user == nil {
-		return web.Abort(http.StatusUnauthorized)
-	}
-
-	allowed, err := db.SelectOne[bool](
-		r,
-		"select exists(select from rail_staff where user_id=? and role='ADMIN')",
-		user.ID,
-	)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	if !allowed {
-		return web.Abort(http.StatusForbidden)
+	if _, res := currentAdmin(r); res != nil {
+		return res
 	}
 
 	stats, err := db.SelectOne[Stats](r, `
@@ -106,6 +121,7 @@ func Index(r *web.Request) *web.Response {
 	payments, err := db.Select[Payment](r, `
 		select reference::text,
 		    reservation_id::text as reservation,
+		    method,
 		    amount,
 		    to_char(
 		        paid_at at time zone 'Asia/Jakarta',
@@ -119,9 +135,97 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	paymentEvents, err := db.Select[PaymentEventRow](r, `
+		select id,
+		    reservation_id::text as reservation,
+		    method,
+		    outcome,
+		    amount,
+		    reason,
+		    to_char(created_at at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as created
+		from payment_events
+		order by created_at desc, id desc
+		limit 50`)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	systemAudit, err := db.Select[SystemAuditRow](r, `
+		select id,
+		    coalesce(actor_id::text,'Sistem') as actor,
+		    entity_type,
+		    entity_id,
+		    action,
+		    to_char(created_at at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as created
+		from system_audit_logs
+		order by created_at desc, id desc
+		limit 50`)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	settings, err := db.SelectOne[SettingsRow](r, `
+		select max_passengers,hold_minutes,booking_cutoff_minutes,
+		    checkin_minutes,cancel_minutes,fee_percent
+		from rail_settings`)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("Admin", inertia.Props{
-		"stats":    stats,
-		"payments": payments,
-		"audit":    audit,
+		"stats":         stats,
+		"payments":      payments,
+		"paymentEvents": paymentEvents,
+		"audit":         audit,
+		"systemAudit":   systemAudit,
+		"settings":      settings,
 	})
 }
+
+func UpdateSettings(r *web.Request) *web.Response {
+	actor, res := currentAdmin(r)
+	if res != nil {
+		return res
+	}
+
+	var input SettingsRow
+	if err := r.BindInto(&input); err != nil {
+		return web.Fail(err)
+	}
+
+	if input.MaxPassengers < 1 || input.MaxPassengers > 32 ||
+		input.HoldMinutes <= 0 || input.HoldMinutes > 1440 ||
+		input.BookingCutoffMinutes < 0 || input.BookingCutoffMinutes > 1440 ||
+		input.CheckinMinutes <= 0 || input.CheckinMinutes > 1440 ||
+		input.CancelMinutes < 0 || input.CancelMinutes > 10080 ||
+		input.FeePercent < 0 || input.FeePercent > 100 {
+		inertia.Flash(r, "error", "Nilai konfigurasi bisnis di luar batas yang diperbolehkan.")
+		return web.Redirect("/admin")
+	}
+
+	_, err := db.Exec(
+		r,
+		`update rail_settings
+		 set max_passengers=?,hold_minutes=?,booking_cutoff_minutes=?,
+		     checkin_minutes=?,cancel_minutes=?,fee_percent=?
+		 where singleton`,
+		input.MaxPassengers,
+		input.HoldMinutes,
+		input.BookingCutoffMinutes,
+		input.CheckinMinutes,
+		input.CancelMinutes,
+		input.FeePercent,
+	)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	detail, _ := json.Marshal(input)
+	_ = writeSystemAudit(r, actor.ID, "SETTINGS", "rail_settings", "UPDATE", string(detail))
+
+	inertia.Flash(r, "notice", "Konfigurasi bisnis berhasil diperbarui.")
+	return web.Redirect("/admin")
+}
+
+var _ = models.CurrentUser
+var _ = http.StatusOK

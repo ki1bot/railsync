@@ -47,7 +47,9 @@ function Field({ label, value, ...input }: FieldProps) {
 }
 
 export default function Account({ mode, name, email, token }: Props) {
-    const notice = usePage().flash?.notice;
+    const flash = usePage().flash;
+    const notice = flash?.notice;
+    const error = typeof flash?.error === 'string' ? flash.error : undefined;
 
     const profile = mode === 'profile';
 
@@ -59,6 +61,12 @@ export default function Account({ mode, name, email, token }: Props) {
 
             <div className={`mx-auto px-4 py-8 sm:px-6 ${profile ? 'max-w-5xl' : 'max-w-md'}`}>
                 <h1 className="mb-5 text-3xl font-semibold tracking-tight">{titles[mode]}</h1>
+
+                {error && (
+                    <div className="mb-4">
+                        <Errors errors={{ error }} />
+                    </div>
+                )}
 
                 <Notice value={notice} />
 

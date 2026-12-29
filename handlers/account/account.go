@@ -75,6 +75,21 @@ func Login(r *web.Request) *web.Response {
 	if err := auth.Attempt(r, input.Email, input.Password, false); err != nil {
 		return web.Fail(err)
 	}
+	if user := models.CurrentUser(r); user != nil {
+		active, err := db.SelectOne[bool](
+			r,
+			"select coalesce((select active from rail_account_status where user_id=?), true)",
+			user.ID,
+		)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !active {
+			_ = auth.Logout(r)
+			inertia.Flash(r, "error", "Akun Anda sedang dinonaktifkan oleh administrator.")
+			return web.Redirect("/login")
+		}
+	}
 	return auth.RedirectIntendedRoute("dashboard")
 }
 

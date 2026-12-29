@@ -22,13 +22,21 @@ export function RailShell({
     children,
     signed = false,
     admin = false,
+    operator = false,
 }: {
     children: ReactNode;
     signed?: boolean;
     admin?: boolean;
+    operator?: boolean;
 }) {
     return (
-        <main className="min-h-screen bg-[#f3f5f7] font-sans text-[#172c40]">
+        <main id="konten" className="min-h-screen bg-[#f3f5f7] font-sans text-[#172c40]">
+            <a
+                href="#isi-halaman"
+                className="sr-only focus:not-sr-only focus:block focus:bg-white focus:p-4 focus:text-[#174b79]"
+            >
+                Lewati navigasi
+            </a>
             <header className="border-b border-slate-200 bg-white print:hidden">
                 <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
                     <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#174b79]">
@@ -53,14 +61,15 @@ export function RailShell({
                         )}
 
                         {admin && (
-                            <>
-                                <Link href="/admin" className="hover:underline">
-                                    Operasional
-                                </Link>
-                                <Link href="/admin/data" className="hover:underline">
-                                    Data
-                                </Link>
-                            </>
+                            <Link href="/admin" className="hover:underline">
+                                Operasional
+                            </Link>
+                        )}
+
+                        {(admin || operator) && (
+                            <Link href="/admin/data" className="hover:underline">
+                                Data
+                            </Link>
                         )}
 
                         <Link href={signed ? '/account' : '/login'} className={secondary}>
@@ -70,7 +79,9 @@ export function RailShell({
                 </div>
             </header>
 
-            {children}
+            <div id="isi-halaman" tabIndex={-1}>
+                {children}
+            </div>
 
             <footer className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-600 sm:px-6 print:hidden">
                 RailSync · Sistem reservasi kereta simulasi

@@ -50,17 +50,21 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Post("/admin/stations", admin.StoreStation)
 		route.Post("/admin/stations/{code}/update", admin.UpdateStation)
+		route.Post("/admin/stations/{code}/toggle", admin.ToggleStation)
 		route.Post("/admin/stations/{code}/delete", admin.DeleteStation)
 
 		route.Post("/admin/schedules", admin.StoreSchedule)
 		route.Post("/admin/schedules/{id}/update", admin.UpdateSchedule)
+		route.Post("/admin/schedules/{id}/status", admin.UpdateScheduleStatus)
 		route.Post("/admin/schedules/{id}/delete", admin.DeleteSchedule)
 
 		route.Post("/admin/users/{id}/role", admin.UpdateUserRole)
+		route.Post("/admin/users/{id}/status", admin.UpdateUserStatus)
+		route.Post("/admin/settings", admin.UpdateSettings)
 		route.Post("/admin/expired", admin.ExpireReservations)
 
 		route.Post("/reservations", welcome.Reserve)
-		route.Post("/reservations/{booking}/pay", welcome.Action("pay"))
+		route.Post("/reservations/{booking}/pay", welcome.Pay)
 		route.Post("/reservations/{booking}/cancel", welcome.Action("cancel"))
 		route.Post("/inspection", welcome.Inspect)
 	})

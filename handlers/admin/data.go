@@ -3,6 +3,7 @@ package admin
 import (
 	"app/models"
 	"context"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -20,6 +21,7 @@ type StationRow struct {
 	Code      string `json:"code"`
 	Name      string `json:"name"`
 	Timezone  string `json:"timezone"`
+	Active    bool   `json:"active"`
 	Schedules int64  `json:"schedules"`
 }
 
@@ -32,6 +34,7 @@ type ScheduleRow struct {
 	Arrives      string `json:"arrives"`
 	DepartsLocal string `json:"departs_local"`
 	ArrivesLocal string `json:"arrives_local"`
+	Status       string `json:"status"`
 	Fare         int64  `json:"fare"`
 	Seats        int64  `json:"seats"`
 	Reservations int64  `json:"reservations"`
@@ -42,6 +45,7 @@ type UserRow struct {
 	Name         string `json:"name"`
 	Email        string `json:"email"`
 	Role         string `json:"role"`
+	Active       bool   `json:"active"`
 	Reservations int64  `json:"reservations"`
 }
 
@@ -59,6 +63,23 @@ type ReservationRow struct {
 }
 
 var stationCodePattern = regexp.MustCompile(`^[A-Z0-9_-]{1,10}$`)
+
+func writeSystemAudit(ctx context.Context, actorID int64, entityType, entityID, action, detail string) error {
+	if detail == "" {
+		detail = "{}"
+	}
+	_, err := db.Exec(
+		ctx,
+		`insert into system_audit_logs(actor_id,entity_type,entity_id,action,detail)
+		 values(?,?,?,?,?::jsonb)`,
+		actorID,
+		entityType,
+		entityID,
+		action,
+		detail,
+	)
+	return err
+}
 
 func currentAdmin(r *web.Request) (*models.User, *web.Response) {
 	user := models.CurrentUser(r)
@@ -128,19 +149,45 @@ func parseScheduleTime(value string) (time.Time, bool) {
 	return parsed, true
 }
 
-func stationExists(r *web.Request, code string) (bool, error) {
-	return db.SelectOne[bool](r, "select exists(select 1 from stations where code=?)", code)
+func activeStationExists(r *web.Request, code string) (bool, error) {
+	return db.SelectOne[bool](r, "select exists(select 1 from stations where code=? and active)", code)
 }
 
-// Data renders the operational data console: stations, schedules, users and
-// recent reservations, all readable by administrators and operators.
+func hasTrainOverlap(r *web.Request, train string, departs, arrives time.Time, excludeID int64) (bool, error) {
+	return db.SelectOne[bool](
+		r,
+		`select exists(
+			select 1 from schedules
+			where lower(train)=lower(?)
+			  and status='SCHEDULED'
+			  and id<>?
+			  and departs < ?
+			  and arrives > ?
+		)`,
+		train,
+		excludeID,
+		arrives,
+		departs,
+	)
+}
+
 func Data(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
+	isAdmin, err := db.SelectOne[bool](
+		r,
+		"select exists(select from rail_staff where user_id=? and role='ADMIN')",
+		actor.ID,
+	)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	stations, err := db.Select[StationRow](r, `
-		select s.code,s.name,s.timezone,
+		select s.code,s.name,s.timezone,s.active,
             (select count(*) from schedules x where x.origin=s.code or x.destination=s.code) as schedules
 		from stations s
 		order by s.name,s.code`)
@@ -154,6 +201,7 @@ func Data(r *web.Request) *web.Response {
             to_char(s.arrives at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as arrives,
             to_char(s.departs at time zone 'Asia/Jakarta','YYYY-MM-DD"T"HH24:MI') as departs_local,
             to_char(s.arrives at time zone 'Asia/Jakarta','YYYY-MM-DD"T"HH24:MI') as arrives_local,
+            s.status,
             s.fare,
             (select count(*) from schedule_seats k where k.schedule_id=s.id) as seats,
             (select count(*) from reservations r where r.schedule_id=s.id) as reservations
@@ -164,26 +212,31 @@ func Data(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	users, err := db.Select[UserRow](r, `
-		select u.id,u.name,u.email,
-            coalesce(st.role,'PENGGUNA') as role,
-            (select count(*) from reservations r where r.user_id=u.id) as reservations
-		from users u
-		left join rail_staff st on st.user_id=u.id
-		order by u.created_at desc,u.id
-		limit 200`)
-	if err != nil {
-		return web.Fail(err)
+	users := []UserRow{}
+	if isAdmin {
+		users, err = db.Select[UserRow](r, `
+			select u.id,u.name,u.email,
+                coalesce(st.role,'PENGGUNA') as role,
+                coalesce(ac.active, true) as active,
+                (select count(*) from reservations r where r.user_id=u.id) as reservations
+			from users u
+			left join rail_staff st on st.user_id=u.id
+			left join rail_account_status ac on ac.user_id=u.id
+			order by u.created_at desc,u.id
+			limit 200`)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	reservations, err := db.Select[ReservationRow](r, `
 		select r.id::text,
             u.name as user,
-            u.email,
-            s.train,
-            s.origin,
-            s.destination,
-            to_char(s.departs at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as departs,
+            case when ? then u.email else '' end as email,
+            coalesce(r.train_snapshot, s.train) as train,
+            coalesce(r.origin_snapshot, s.origin) as origin,
+            coalesce(r.destination_snapshot, s.destination) as destination,
+            to_char(coalesce(r.departs_snapshot, s.departs) at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as departs,
             r.status,
             r.total,
             to_char(r.expires at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as expires
@@ -191,12 +244,13 @@ func Data(r *web.Request) *web.Response {
 		join users u on u.id=r.user_id
 		join schedules s on s.id=r.schedule_id
 		order by r.created_at desc,r.id
-		limit 100`)
+		limit 100`, isAdmin)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	return inertia.Render("AdminData", inertia.Props{
+		"is_admin":     isAdmin,
 		"stations":     stations,
 		"schedules":    schedules,
 		"users":        users,
@@ -205,7 +259,8 @@ func Data(r *web.Request) *web.Response {
 }
 
 func StoreStation(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
@@ -252,11 +307,15 @@ func StoreStation(r *web.Request) *web.Response {
 		return flashError(r, "Kode stasiun sudah terpakai.")
 	}
 
+	detail, _ := json.Marshal(map[string]string{"name": name, "timezone": timezone})
+	_ = writeSystemAudit(r, actor.ID, "STATION", code, "CREATE", string(detail))
+
 	return flashNotice(r, "Stasiun berhasil ditambahkan.")
 }
 
 func UpdateStation(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
@@ -302,11 +361,46 @@ func UpdateStation(r *web.Request) *web.Response {
 		return flashError(r, "Stasiun tidak ditemukan.")
 	}
 
+	detail, _ := json.Marshal(map[string]string{"name": name, "timezone": timezone})
+	_ = writeSystemAudit(r, actor.ID, "STATION", code, "UPDATE", string(detail))
+
 	return flashNotice(r, "Data stasiun berhasil diperbarui.")
 }
 
+func ToggleStation(r *web.Request) *web.Response {
+	actor, res := currentOperator(r)
+	if res != nil {
+		return res
+	}
+
+	code := strings.ToUpper(strings.TrimSpace(r.PathValue("code")))
+	if !stationCodePattern.MatchString(code) {
+		return flashError(r, "Kode stasiun tidak valid.")
+	}
+
+	active, err := db.SelectOne[bool](
+		r,
+		"update stations set active = not active where code=? returning active",
+		code,
+	)
+	if err != nil {
+		return flashError(r, "Stasiun tidak ditemukan.")
+	}
+
+	action := "DEACTIVATE"
+	msg := "Stasiun dinonaktifkan tanpa mengubah histori transaksi."
+	if active {
+		action = "ACTIVATE"
+		msg = "Stasiun diaktifkan kembali."
+	}
+	_ = writeSystemAudit(r, actor.ID, "STATION", code, action, "{}")
+
+	return flashNotice(r, msg)
+}
+
 func DeleteStation(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
@@ -323,18 +417,21 @@ func DeleteStation(r *web.Request) *web.Response {
 	}
 
 	if used > 0 {
-		return flashError(r, "Stasiun tidak dapat dihapus karena masih dipakai jadwal.")
+		return flashError(r, "Stasiun tidak dapat dihapus karena masih dipakai jadwal. Gunakan nonaktifkan jika perlu.")
 	}
 
 	if _, err := db.Exec(r, "delete from stations where code=?", code); err != nil {
 		return web.Fail(err)
 	}
 
+	_ = writeSystemAudit(r, actor.ID, "STATION", code, "DELETE", "{}")
+
 	return flashNotice(r, "Stasiun berhasil dihapus.")
 }
 
 func StoreSchedule(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
@@ -381,20 +478,29 @@ func StoreSchedule(r *web.Request) *web.Response {
 		return flashError(r, "Jumlah kursi harus antara 4 dan 128.")
 	}
 
-	originOK, err := stationExists(r, origin)
+	originOK, err := activeStationExists(r, origin)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	destinationOK, err := stationExists(r, destination)
+	destinationOK, err := activeStationExists(r, destination)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	if !originOK || !destinationOK {
-		return flashError(r, "Asal atau tujuan tidak ditemukan. Tambahkan stasiun terlebih dahulu.")
+		return flashError(r, "Stasiun asal atau tujuan tidak ditemukan atau sedang nonaktif.")
 	}
 
+	overlap, err := hasTrainOverlap(r, train, departs, arrives, 0)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if overlap {
+		return flashError(r, "Kereta tersebut sudah memiliki jadwal lain yang bertumpang tindih.")
+	}
+
+	var createdID int64
 	err = db.Transaction(r, func(ctx context.Context) error {
 		id, err := db.SelectOne[int64](
 			ctx,
@@ -411,6 +517,7 @@ func StoreSchedule(r *web.Request) *web.Response {
 		if err != nil {
 			return err
 		}
+		createdID = id
 
 		_, err = db.Exec(
 			ctx,
@@ -428,17 +535,29 @@ func StoreSchedule(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	detail, _ := json.Marshal(map[string]any{"train": train, "origin": origin, "destination": destination, "fare": input.Fare, "seats": input.Seats})
+	_ = writeSystemAudit(r, actor.ID, "SCHEDULE", strconv.FormatInt(createdID, 10), "CREATE", string(detail))
+
 	return flashNotice(r, "Jadwal dan kursi berhasil ditambahkan.")
 }
 
 func UpdateSchedule(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return flashError(r, "Identitas jadwal tidak valid.")
+	}
+
+	reservations, err := db.SelectOne[int64](r, "select count(*) from reservations where schedule_id=?", id)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if reservations > 0 {
+		return flashError(r, "Jadwal yang sudah memiliki reservasi tidak dapat diubah agar histori transaksi tetap terjaga.")
 	}
 
 	var input struct {
@@ -479,18 +598,26 @@ func UpdateSchedule(r *web.Request) *web.Response {
 		return flashError(r, "Tarif harus lebih dari nol dan maksimal Rp 1 miliar.")
 	}
 
-	originOK, err := stationExists(r, origin)
+	originOK, err := activeStationExists(r, origin)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	destinationOK, err := stationExists(r, destination)
+	destinationOK, err := activeStationExists(r, destination)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	if !originOK || !destinationOK {
-		return flashError(r, "Asal atau tujuan tidak ditemukan.")
+		return flashError(r, "Stasiun asal atau tujuan tidak ditemukan atau sedang nonaktif.")
+	}
+
+	overlap, err := hasTrainOverlap(r, train, departs, arrives, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if overlap {
+		return flashError(r, "Kereta tersebut sudah memiliki jadwal lain yang bertumpang tindih.")
 	}
 
 	result, err := db.Exec(
@@ -514,11 +641,52 @@ func UpdateSchedule(r *web.Request) *web.Response {
 		return flashError(r, "Jadwal tidak ditemukan.")
 	}
 
+	detail, _ := json.Marshal(map[string]any{"train": train, "origin": origin, "destination": destination, "fare": input.Fare})
+	_ = writeSystemAudit(r, actor.ID, "SCHEDULE", strconv.FormatInt(id, 10), "UPDATE", string(detail))
+
 	return flashNotice(r, "Jadwal berhasil diperbarui. Kursi tidak berubah.")
 }
 
+func UpdateScheduleStatus(r *web.Request) *web.Response {
+	actor, res := currentOperator(r)
+	if res != nil {
+		return res
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return flashError(r, "Identitas jadwal tidak valid.")
+	}
+
+	var input struct {
+		Status string `json:"status"`
+	}
+	if err := r.BindInto(&input); err != nil {
+		return web.Fail(err)
+	}
+
+	status := strings.ToUpper(strings.TrimSpace(input.Status))
+	if status != "SCHEDULED" && status != "DEPARTED" && status != "CANCELLED" {
+		return flashError(r, "Status jadwal tidak valid.")
+	}
+
+	result, err := db.Exec(r, "update schedules set status=? where id=?", status, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return flashError(r, "Jadwal tidak ditemukan.")
+	}
+
+	detail, _ := json.Marshal(map[string]string{"status": status})
+	_ = writeSystemAudit(r, actor.ID, "SCHEDULE", strconv.FormatInt(id, 10), "STATUS_"+status, string(detail))
+
+	return flashNotice(r, "Status jadwal diperbarui menjadi "+status+".")
+}
+
 func DeleteSchedule(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
@@ -549,11 +717,14 @@ func DeleteSchedule(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	_ = writeSystemAudit(r, actor.ID, "SCHEDULE", strconv.FormatInt(id, 10), "DELETE", "{}")
+
 	return flashNotice(r, "Jadwal berhasil dihapus.")
 }
 
 func UpdateUserRole(r *web.Request) *web.Response {
-	if _, res := currentAdmin(r); res != nil {
+	actor, res := currentAdmin(r)
+	if res != nil {
 		return res
 	}
 
@@ -574,7 +745,7 @@ func UpdateUserRole(r *web.Request) *web.Response {
 		return flashError(r, "Peran tidak valid.")
 	}
 
-	if id == models.CurrentUser(r).ID {
+	if id == actor.ID {
 		return flashError(r, "Akun Anda tidak dapat mengubah perannya sendiri.")
 	}
 
@@ -582,6 +753,8 @@ func UpdateUserRole(r *web.Request) *web.Response {
 		if _, err := db.Exec(r, "delete from rail_staff where user_id=?", id); err != nil {
 			return web.Fail(err)
 		}
+
+		_ = writeSystemAudit(r, actor.ID, "USER_ROLE", strconv.FormatInt(id, 10), "SET_PENGGUNA", "{}")
 
 		return flashNotice(r, "Peran pengguna dihapus; akun kembali menjadi pengguna biasa.")
 	}
@@ -597,11 +770,54 @@ func UpdateUserRole(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	detail, _ := json.Marshal(map[string]string{"role": role})
+	_ = writeSystemAudit(r, actor.ID, "USER_ROLE", strconv.FormatInt(id, 10), "SET_"+role, string(detail))
+
 	return flashNotice(r, "Peran pengguna berhasil diperbarui.")
 }
 
+func UpdateUserStatus(r *web.Request) *web.Response {
+	actor, res := currentAdmin(r)
+	if res != nil {
+		return res
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return flashError(r, "Identitas pengguna tidak valid.")
+	}
+
+	if id == actor.ID {
+		return flashError(r, "Akun Anda tidak dapat menonaktifkan dirinya sendiri.")
+	}
+
+	active, err := db.SelectOne[bool](
+		r,
+		`insert into rail_account_status(user_id, active, updated_at)
+		 values(?, false, now())
+		 on conflict(user_id) do update
+		 set active = not rail_account_status.active, updated_at = now()
+		 returning active`,
+		id,
+	)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	action := "SUSPEND"
+	msg := "Akun pengguna dinonaktifkan."
+	if active {
+		action = "ACTIVATE"
+		msg = "Akun pengguna diaktifkan kembali."
+	}
+	_ = writeSystemAudit(r, actor.ID, "USER_ACCOUNT", strconv.FormatInt(id, 10), action, "{}")
+
+	return flashNotice(r, msg)
+}
+
 func ExpireReservations(r *web.Request) *web.Response {
-	if _, res := currentOperator(r); res != nil {
+	actor, res := currentOperator(r)
+	if res != nil {
 		return res
 	}
 
@@ -633,6 +849,9 @@ func ExpireReservations(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+
+	detail, _ := json.Marshal(map[string]int64{"expired": expired})
+	_ = writeSystemAudit(r, actor.ID, "RESERVATION", "batch", "EXPIRE_BATCH", string(detail))
 
 	return flashNotice(r, "Berhasil menghapus reservasi kedaluwarsa: "+strconv.FormatInt(expired, 10))
 }

@@ -10,6 +10,12 @@ full-stack yang dapat diuji dan dipelihara.
 
 ## Features
 
+- Landing stasiun dan kereta prosedural Three.js dengan animasi kedatangan.
+- Discovery berdasarkan data perjalanan backend dan visualisasi ilustratif.
+- Pemilihan kursi 2D/3D tersinkron, orbit, zoom, reset dan keyboard controls.
+- Animasi keberangkatan setelah pembayaran dikonfirmasi backend.
+- Lazy loading, reduced motion, demand rendering dan fallback tanpa WebGL.
+
 - Authentication dan user profile.
 - Train schedule search.
 - Interactive seat selection.
@@ -293,6 +299,34 @@ Pemeriksaan tambahan:
 - Security dan responsive interface.
 
 ## Project Documentation
+
+EXPERIENCE_3D.md menjelaskan requirement 3D-01 sampai 3D-10, scene architecture,
+aset prosedural, rendering strategy dan acceptance criteria. Hasil pengujian
+tanggal 28 Desember 2026 tercatat pada TASKS.md.
+
+Unit test frontend tanpa dependency tambahan, dari root project:
+
+```bash
+docker compose exec -T app node --test tests/seat-layout.test.mjs
+```
+
+Test browser tersedia pada tests/railway-browser.mjs. Test hanya menerima
+RAILSYNC_TEST_URL=http://localhost:8001 dan menggunakan database terpisah
+railsync_3d_test_20261228 untuk fixture role sintetis. Jangan arahkan instance
+port 8001 ke database development. Siapkan instance terisolasi dengan migration
+dan rail-demo seeder, serta production build yang sama dengan source terbaru.
+Playwright tidak ditambahkan ke dependency aplikasi; runner dapat menggunakan
+instalasi Playwright lokal melalui PLAYWRIGHT_MODULE dan executable Chromium
+melalui CHROMIUM_PATH. RAILSYNC_TEST_OUTPUT menentukan direktori screenshot.
+
+```bash
+RAILSYNC_TEST_URL=http://localhost:8001 node tests/railway-browser.mjs
+```
+
+Jika Playwright belum tersedia pada module resolution, tetapkan PLAYWRIGHT_MODULE
+ke path absolut index.mjs dari instalasi Playwright yang digunakan untuk testing.
+Test membuat akun dan transaksi sintetis, membatalkan transaksi uji, dan mengubah
+role akun uji untuk membaca halaman operasional. Database uji tidak dihapus oleh runner.
 
 | File            | Description              |
 | --------------- | ------------------------ |

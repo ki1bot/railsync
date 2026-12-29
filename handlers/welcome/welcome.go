@@ -25,8 +25,9 @@ type Filters struct {
 }
 
 type Station struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
 }
 
 type Trip struct {
@@ -52,12 +53,24 @@ type Booking struct {
 	Total            int64  `json:"total"`
 	Deadline         string `json:"deadline"`
 	Refund           int64  `json:"refund"`
+	EstimatedRefund  int64  `json:"estimated_refund"`
 	DeadlineUnix     int64  `json:"deadline_unix"`
 	CanCancel        bool   `json:"can_cancel"`
 	PaymentReference string `json:"payment_reference"`
+	PaymentMethod    string `json:"payment_method"`
 	PaidAt           string `json:"paid_at"`
 	Origin           string `json:"origin"`
 	Destination      string `json:"destination"`
+}
+
+type PaymentEvent struct {
+	ID          int64  `json:"id"`
+	Reservation string `json:"reservation"`
+	Method      string `json:"method"`
+	Outcome     string `json:"outcome"`
+	Amount      int64  `json:"amount"`
+	Reason      string `json:"reason"`
+	Created     string `json:"created"`
 }
 
 type Ticket struct {
@@ -71,6 +84,23 @@ type Ticket struct {
 	Destination string `json:"destination"`
 	Departure   string `json:"departure"`
 	Arrival     string `json:"arrival"`
+}
+
+type InspectorTrip struct {
+	ID          int64  `json:"id"`
+	Train       string `json:"train"`
+	Origin      string `json:"origin"`
+	Destination string `json:"destination"`
+	Departure   string `json:"departure"`
+}
+
+type InspectionRecord struct {
+	ID        int64  `json:"id"`
+	Trip      int64  `json:"trip"`
+	Train     string `json:"train"`
+	TicketRef string `json:"ticket_ref"`
+	Outcome   string `json:"outcome"`
+	Created   string `json:"created"`
 }
 
 var uuidPattern = regexp.MustCompile(
@@ -88,10 +118,13 @@ const searchSQL = `
 	join schedule_seats k on k.schedule_id=s.id
 	left join reservations held on held.id=k.holder
 	cross join rail_settings cfg
-	where (
+	where s.status='SCHEDULED'
+	  and a.active
+	  and b.active
+	  and (
 	    k.holder is null or
 	    (held.status='PENDING_PAYMENT' and held.expires<=now())
-	)
+	  )
 	  and s.departs > now()+make_interval(mins=>cfg.booking_cutoff_minutes)
 	  and (nullif(?,'') is null or s.origin=?)
 	  and (nullif(?,'') is null or s.destination=?)
@@ -111,13 +144,18 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	maximum, err := db.SelectOne[int](
-		r,
-		"select max_passengers from rail_settings",
-	)
+	var cfg struct {
+		MaxPassengers int `json:"max_passengers"`
+		FeePercent    int `json:"fee_percent"`
+	}
+	cfg, err := db.SelectOne[struct {
+		MaxPassengers int `json:"max_passengers"`
+		FeePercent    int `json:"fee_percent"`
+	}](r, "select max_passengers, fee_percent from rail_settings")
 	if err != nil {
 		return web.Fail(err)
 	}
+	maximum := cfg.MaxPassengers
 
 	f.Origin = strings.TrimSpace(f.Origin)
 	f.Destination = strings.TrimSpace(f.Destination)
@@ -135,7 +173,7 @@ func Show(r *web.Request) *web.Response {
 
 	stations, err := db.Select[Station](
 		r,
-		"select code,name from stations order by name,code",
+		"select code,name,active from stations order by name,code",
 	)
 	if err != nil {
 		return web.Fail(err)
@@ -188,8 +226,12 @@ func Show(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	bookings := []Booking{}
 	tickets := []Ticket{}
+	paymentEvents := []PaymentEvent{}
+	inspectorTrips := []InspectorTrip{}
+	inspections := []InspectionRecord{}
 	inspector := false
 	admin := false
+	operator := false
 
 	if user != nil {
 		inspector, err = db.SelectOne[bool](
@@ -210,12 +252,27 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 
+		operator, err = db.SelectOne[bool](
+			r,
+			"select exists(select from rail_staff where user_id=? and role in ('ADMIN','OPERATOR'))",
+			user.ID,
+		)
+		if err != nil {
+			return web.Fail(err)
+		}
+
 		bookings, err = db.Select[Booking](r, `
-			select r.id::text,s.train,s.origin,s.destination,
+			select r.id::text,
+			    coalesce(r.train_snapshot, s.train) as train,
+			    coalesce(r.origin_snapshot, s.origin) as origin,
+			    coalesce(r.destination_snapshot, s.destination) as destination,
 			    case when r.status='PENDING_PAYMENT' and r.expires<=now()
 			        then 'EXPIRED' else r.status end as status,
 			    r.total,
 			    coalesce(f.amount,0) as refund,
+			    case when r.status='CONFIRMED'
+			        then (r.total*(100-cfg.fee_percent)/100)
+			        else 0 end as estimated_refund,
 			    to_char(
 			        r.expires at time zone 'Asia/Jakarta',
 			        'DD Mon YYYY HH24:MI'
@@ -225,7 +282,7 @@ func Show(r *web.Request) *web.Response {
 			        (r.status='PENDING_PAYMENT' and r.expires>now()) or
 			        (
 			            r.status='CONFIRMED'
-			            and now()<s.departs-make_interval(mins=>cfg.cancel_minutes)
+			            and now()<coalesce(r.departs_snapshot, s.departs)-make_interval(mins=>cfg.cancel_minutes)
 			            and not exists(
 			                select 1 from tickets t
 			                where t.reservation_id=r.id and t.checked_at is not null
@@ -233,6 +290,7 @@ func Show(r *web.Request) *web.Response {
 			        )
 			    ) as can_cancel,
 			    coalesce(p.reference::text,'') as payment_reference,
+			    coalesce(p.method,'') as payment_method,
 			    coalesce(
 			        to_char(
 			            p.paid_at at time zone 'Asia/Jakarta',
@@ -253,15 +311,35 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 
+		paymentEvents, err = db.Select[PaymentEvent](r, `
+			select pe.id,
+			    pe.reservation_id::text as reservation,
+			    pe.method,
+			    pe.outcome,
+			    pe.amount,
+			    pe.reason,
+			    to_char(pe.created_at at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as created
+			from payment_events pe
+			join reservations r on r.id=pe.reservation_id
+			where r.user_id=?
+			order by pe.created_at desc, pe.id desc
+			limit 20`, user.ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+
 		tickets, err = db.Select[Ticket](r, `
-			select t.token::text,s.id as trip,s.train,
-			    s.origin,s.destination,t.passenger,t.seat,
+			select t.token::text,s.id as trip,
+			    coalesce(r.train_snapshot, s.train) as train,
+			    coalesce(r.origin_snapshot, s.origin) as origin,
+			    coalesce(r.destination_snapshot, s.destination) as destination,
+			    t.passenger,t.seat,
 			    to_char(
-			        s.departs at time zone a.timezone,
+			        coalesce(r.departs_snapshot, s.departs) at time zone a.timezone,
 			        'DD Mon YYYY HH24:MI'
 			    ) as departure,
 			    to_char(
-			        s.arrives at time zone b.timezone,
+			        coalesce(r.arrives_snapshot, s.arrives) at time zone b.timezone,
 			        'DD Mon YYYY HH24:MI'
 			    ) as arrival,
 			    case
@@ -272,14 +350,39 @@ func Show(r *web.Request) *web.Response {
 			from tickets t
 			join reservations r on r.id=t.reservation_id
 			join schedules s on s.id=r.schedule_id
-			join stations a on a.code=s.origin
-			join stations b on b.code=s.destination
+			join stations a on a.code=coalesce(r.origin_snapshot, s.origin)
+			join stations b on b.code=coalesce(r.destination_snapshot, s.destination)
 			where r.user_id=?
-			order by s.departs desc,t.seat
+			order by coalesce(r.departs_snapshot, s.departs) desc,t.seat
 			limit 400`, user.ID)
 
 		if err != nil {
 			return web.Fail(err)
+		}
+
+		if inspector {
+			inspectorTrips, err = db.Select[InspectorTrip](r, `
+				select s.id,s.train,s.origin,s.destination,
+				    to_char(s.departs at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as departure
+				from schedules s
+				where s.departs > now() - interval '6 hours'
+				order by s.departs asc
+				limit 50`)
+			if err != nil {
+				return web.Fail(err)
+			}
+
+			inspections, err = db.Select[InspectionRecord](r, `
+				select tv.id,tv.schedule_id as trip,s.train,tv.ticket_ref,tv.outcome,
+				    to_char(tv.created_at at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as created
+				from ticket_validations tv
+				join schedules s on s.id=tv.schedule_id
+				where tv.inspector_id=?
+				order by tv.created_at desc, tv.id desc
+				limit 30`, user.ID)
+			if err != nil {
+				return web.Fail(err)
+			}
 		}
 	}
 
@@ -296,7 +399,9 @@ func Show(r *web.Request) *web.Response {
 		"signed":         user != nil,
 		"inspector":      inspector,
 		"admin":          admin,
+		"operator":       operator,
 		"maximum":        maximum,
+		"feePercent":     cfg.FeePercent,
 		"serverUnix":     serverUnix,
 		"stations":       stations,
 		"filters":        f,
@@ -304,7 +409,10 @@ func Show(r *web.Request) *web.Response {
 		"trip":           selected,
 		"seats":          seats,
 		"bookings":       bookings,
+		"paymentEvents":  paymentEvents,
 		"tickets":        tickets,
+		"inspectorTrips": inspectorTrips,
+		"inspections":    inspections,
 	})
 }
 
@@ -345,6 +453,54 @@ func Reserve(r *web.Request) *web.Response {
 		result,
 		err,
 		"Reservasi tercatat. Periksa batas pembayaran pada riwayat.",
+	)
+}
+
+func Pay(r *web.Request) *web.Response {
+	id := r.PathValue("booking")
+	if !uuidPattern.MatchString(id) {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	var input struct {
+		Method       string `json:"method"`
+		SimulateFail string `json:"simulate_fail"`
+	}
+	_ = r.BindInto(&input)
+
+	method := strings.ToUpper(strings.TrimSpace(input.Method))
+	if method == "" {
+		method = "VIRTUAL_ACCOUNT"
+	}
+	simulateFail := strings.EqualFold(strings.TrimSpace(input.SimulateFail), "true") ||
+		strings.TrimSpace(input.SimulateFail) == "1"
+
+	result, err := db.SelectOne[string](
+		r,
+		"select rail_pay(?,?::uuid,?,?)",
+		models.CurrentUser(r).ID,
+		id,
+		method,
+		simulateFail,
+	)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if result == "FAILED" {
+		inertia.Flash(
+			r,
+			"error",
+			"Pembayaran simulasi gagal. Anda dapat mencoba kembali sebelum batas waktu berakhir.",
+		)
+		return web.Redirect("/")
+	}
+
+	return transactionResponse(
+		r,
+		result,
+		nil,
+		"Pembayaran simulasi berhasil. E-ticket telah diterbitkan.",
 	)
 }
 
