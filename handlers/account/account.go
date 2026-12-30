@@ -100,6 +100,7 @@ func Login(r *web.Request) *web.Response {
 	if err := auth.Attempt(r, input.Email, input.Password, false); err != nil {
 		return web.Fail(err)
 	}
+	var role string
 	if user := models.CurrentUser(r); user != nil {
 		active, err := accountActive(r, user.ID)
 		if err != nil {
@@ -110,9 +111,22 @@ func Login(r *web.Request) *web.Response {
 			inertia.Flash(r, "error", "Akun Anda sedang dinonaktifkan oleh administrator.")
 			return web.Redirect("/login")
 		}
+		role, _ = db.SelectOne[string](
+			r,
+			"select coalesce((select role from rail_staff where user_id=?), 'PENGGUNA')",
+			user.ID,
+		)
 	}
 	if next := safeNext(input.Next); next != "" {
 		return web.Redirect(next)
+	}
+	switch role {
+	case "ADMIN":
+		return web.Redirect("/admin")
+	case "OPERATOR":
+		return web.Redirect("/admin/data")
+	case "INSPECTOR":
+		return web.Redirect("/inspector")
 	}
 	return auth.RedirectIntendedRoute("dashboard")
 }

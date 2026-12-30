@@ -248,8 +248,6 @@ func Show(r *web.Request) *web.Response {
 	bookings := []Booking{}
 	tickets := []Ticket{}
 	paymentEvents := []PaymentEvent{}
-	inspectorTrips := []InspectorTrip{}
-	inspections := []InspectionRecord{}
 	inspector := false
 	admin := false
 	operator := false
@@ -380,31 +378,6 @@ func Show(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-
-		if inspector {
-			inspectorTrips, err = db.Select[InspectorTrip](r, `
-				select s.id,s.train,s.origin,s.destination,
-				    to_char(s.departs at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as departure
-				from schedules s
-				where s.departs > now() - interval '6 hours'
-				order by s.departs asc
-				limit 50`)
-			if err != nil {
-				return web.Fail(err)
-			}
-
-			inspections, err = db.Select[InspectionRecord](r, `
-				select tv.id,tv.schedule_id as trip,s.train,tv.ticket_ref,tv.outcome,
-				    to_char(tv.created_at at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as created
-				from ticket_validations tv
-				join schedules s on s.id=tv.schedule_id
-				where tv.inspector_id=?
-				order by tv.created_at desc, tv.id desc
-				limit 30`, user.ID)
-			if err != nil {
-				return web.Fail(err)
-			}
-		}
 	}
 
 	serverUnix, err := db.SelectOne[int64](
@@ -432,8 +405,53 @@ func Show(r *web.Request) *web.Response {
 		"bookings":       bookings,
 		"paymentEvents":  paymentEvents,
 		"tickets":        tickets,
-		"inspectorTrips": inspectorTrips,
-		"inspections":    inspections,
+	})
+}
+
+func InspectorPage(r *web.Request) *web.Response {
+	user, res := ensureActiveUser(r)
+	if res != nil {
+		return res
+	}
+
+	allowed, err := db.SelectOne[bool](
+		r,
+		"select exists(select from rail_staff where user_id=? and role='INSPECTOR')",
+		user.ID,
+	)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !allowed {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	inspectorTrips, err := db.Select[InspectorTrip](r, `
+		select s.id,s.train,s.origin,s.destination,
+		    to_char(s.departs at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as departure
+		from schedules s
+		where s.departs > now() - interval '6 hours'
+		order by s.departs asc
+		limit 50`)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	inspections, err := db.Select[InspectionRecord](r, `
+		select tv.id,tv.schedule_id as trip,s.train,tv.ticket_ref,tv.outcome,
+		    to_char(tv.created_at at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as created
+		from ticket_validations tv
+		join schedules s on s.id=tv.schedule_id
+		where tv.inspector_id=?
+		order by tv.created_at desc, tv.id desc
+		limit 30`, user.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("Inspector", inertia.Props{
+		"trips":       inspectorTrips,
+		"inspections": inspections,
 	})
 }
 
@@ -600,7 +618,7 @@ func Inspect(r *web.Request) *web.Response {
 		input.Token,
 	)
 
-	return transactionResponse(r, result, err, "Check-in berhasil dicatat.", "/#inspeksi")
+	return transactionResponse(r, result, err, "Check-in berhasil dicatat.", "/inspector")
 }
 
 func transactionResponse(

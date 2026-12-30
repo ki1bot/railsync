@@ -7,7 +7,7 @@ import SceneFrame from '@/components/railway/SceneFrame';
 import { canSelectSeat } from '@/components/railway/seat-layout';
 import type { Seat } from '@/components/railway/seat-layout';
 import { seatColors, statuses } from './types';
-import type { Trip } from './types';
+import type { Station, Trip } from './types';
 
 const SeatScene = lazy(() => import('@/components/railway/SeatScene'));
 
@@ -24,11 +24,13 @@ function requestId() {
 
 export default function SeatForm({
     trip,
+    stations = [],
     seats,
     count,
     signed,
 }: {
     trip: Trip;
+    stations?: Station[];
     seats: Seat[];
     count: number;
     signed: boolean;
@@ -38,12 +40,11 @@ export default function SeatForm({
     const [mode, setMode] = useState<'2d' | '3d'>('2d');
 
     const selected = seats.filter((s) => s.status === 'AVAILABLE' && Object.hasOwn(names, s.label)).map((s) => s.label);
-
+    const availableCount = seats.filter((s) => s.status === 'AVAILABLE').length;
     const preset = seats.length > 0 && seats.every((s) => /^\d+[A-D]$/.test(s.label));
-
     const rows = Array.from(new Set(seats.map((s) => s.label.slice(0, -1))));
-
     const byLabel = new Map(seats.map((s) => [s.label, s]));
+    const stationName = (code: string) => stations.find((s) => s.code === code)?.name ?? code;
 
     function change(values: Record<string, string>) {
         setNames(values);
@@ -81,7 +82,7 @@ export default function SeatForm({
                 onClick={() => selectSeat(seat, processing)}
             >
                 {Icon && <Icon aria-hidden="true" className="size-3.5 shrink-0" />}
-                {seat.label}
+                <span>{seat.label}</span>
             </button>
         );
     }
@@ -92,15 +93,19 @@ export default function SeatForm({
     const ready = selected.length === count && selected.every((seat) => names[seat]?.trim());
 
     return (
-        <Form action="/reservations" method="post" className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <Form
+            action="/reservations"
+            method="post"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_350px]"
+        >
             {({ processing, errors }) => {
                 const action = signed ? (
                     <button className={`${primary} w-full`} type="submit" disabled={processing || !ready}>
-                        {processing ? 'Memproses…' : 'Buat reservasi'}
+                        {processing ? 'Memproses…' : 'Buat Reservasi & Bayar'}
                     </button>
                 ) : (
                     <Link href={loginHref} className={`${primary} w-full`}>
-                        Masuk untuk memesan
+                        Masuk untuk Memesan
                     </Link>
                 );
 
@@ -114,29 +119,78 @@ export default function SeatForm({
                             value={JSON.stringify(selected.map((seat) => ({ seat, name: names[seat] })))}
                         />
 
-                        <div className="grid min-w-0 content-start gap-6">
-                            <fieldset className={`${panel} min-w-0 space-y-4 p-4 sm:p-6`} disabled={processing}>
+                        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
+                            <fieldset className={`${panel} w-full min-w-0 space-y-4 p-4 sm:p-6`} disabled={processing}>
                                 <legend className="sr-only">
                                     {signed ? `Pilih ${count} kursi` : 'Ketersediaan kursi'}
                                 </legend>
-                                <div>
-                                    <h3 className="font-heading text-xl font-semibold">
-                                        {signed ? `Pilih kursi penumpang (${count} kursi)` : 'Ketersediaan kursi'}
-                                    </h3>
-                                    <p className="mt-1 text-sm text-muted-foreground">
-                                        {signed
-                                            ? 'Memilih kursi belum menahan inventori. Kursi ditahan setelah reservasi dibuat.'
-                                            : 'Masuk terlebih dahulu untuk memilih kursi dan membuat reservasi.'}
-                                    </p>
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div>
+                                        <h3 className="font-heading text-xl font-semibold">
+                                            {signed
+                                                ? `Pilih Kursi Penumpang (${count} Kursi)`
+                                                : 'Ketersediaan Kursi Gerbong'}
+                                        </h3>
+                                        <p className="mt-1 text-sm text-muted-foreground">
+                                            {signed
+                                                ? 'Pemilihan kursi di sini belum mengunci inventori hingga Anda menekan Buat Reservasi & Bayar.'
+                                                : 'Masuk terlebih dahulu untuk memilih kursi dan membuat reservasi.'}
+                                        </p>
+                                    </div>
+                                    <span className="rounded-md bg-muted px-2.5 py-1 font-mono text-xs font-semibold text-primary tabular-nums">
+                                        {availableCount} tersedia
+                                    </span>
+                                </div>
+
+                                <div
+                                    className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+                                    role="group"
+                                    aria-label="Tampilan peta kursi"
+                                >
+                                    <button
+                                        type="button"
+                                        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-semibold transition-colors duration-100 ${
+                                            mode === '2d'
+                                                ? 'border border-border bg-card text-primary'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        }`}
+                                        aria-pressed={mode === '2d'}
+                                        onClick={() => setMode('2d')}
+                                    >
+                                        <Grid2x2 aria-hidden="true" className="size-4" />
+                                        <span>Denah Kursi 2D</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-semibold transition-colors duration-100 ${
+                                            mode === '3d'
+                                                ? 'border border-border bg-card text-primary'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        }`}
+                                        aria-pressed={mode === '3d'}
+                                        onClick={() => setMode('3d')}
+                                    >
+                                        <Box aria-hidden="true" className="size-4" />
+                                        <span>Interior Gerbong 3D</span>
+                                    </button>
                                 </div>
 
                                 <ul
                                     aria-label="Keterangan status kursi"
-                                    className="flex flex-wrap gap-2 rounded-md bg-muted p-3 text-xs"
+                                    className="flex flex-wrap gap-2 rounded-lg border border-border bg-muted/70 p-3 text-xs"
                                 >
+                                    <li
+                                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-medium ${seatColors.AVAILABLE}`}
+                                    >
+                                        <span className="font-mono font-bold">A</span>
+                                        <span>{statuses.AVAILABLE}</span>
+                                    </li>
+                                    <li className="inline-flex items-center gap-1.5 rounded border border-primary bg-primary px-2 py-1 font-medium text-primary-foreground">
+                                        <Check aria-hidden="true" className="size-3" />
+                                        <span>Dipilih</span>
+                                    </li>
                                     {(
                                         [
-                                            ['AVAILABLE', null],
                                             ['HELD', Lock],
                                             ['BOOKED', User],
                                             ['UNAVAILABLE', X],
@@ -146,48 +200,11 @@ export default function SeatForm({
                                             key={status}
                                             className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-medium ${seatColors[status]}`}
                                         >
-                                            {Icon && <Icon aria-hidden="true" className="size-3" />}
-                                            {statuses[status]}
+                                            <Icon aria-hidden="true" className="size-3" />
+                                            <span>{statuses[status]}</span>
                                         </li>
                                     ))}
-                                    <li className="inline-flex items-center gap-1.5 rounded border border-primary bg-primary px-2 py-1 font-medium text-primary-foreground">
-                                        <Check aria-hidden="true" className="size-3" />
-                                        Dipilih
-                                    </li>
                                 </ul>
-
-                                <div
-                                    className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
-                                    role="group"
-                                    aria-label="Tampilan kursi"
-                                >
-                                    <button
-                                        type="button"
-                                        className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-semibold transition-colors duration-100 ${
-                                            mode === '2d'
-                                                ? 'bg-card text-primary shadow-xs'
-                                                : 'text-muted-foreground hover:text-foreground'
-                                        }`}
-                                        aria-pressed={mode === '2d'}
-                                        onClick={() => setMode('2d')}
-                                    >
-                                        <Grid2x2 aria-hidden="true" className="size-4" />
-                                        Denah Kursi 2D
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-semibold transition-colors duration-100 ${
-                                            mode === '3d'
-                                                ? 'bg-card text-primary shadow-xs'
-                                                : 'text-muted-foreground hover:text-foreground'
-                                        }`}
-                                        aria-pressed={mode === '3d'}
-                                        onClick={() => setMode('3d')}
-                                    >
-                                        <Box aria-hidden="true" className="size-4" />
-                                        Interior Gerbong 3D
-                                    </button>
-                                </div>
 
                                 {mode === '3d' && (
                                     <div className="space-y-2">
@@ -204,28 +221,28 @@ export default function SeatForm({
                                             />
                                         </SceneFrame>
                                         <p className="text-xs text-muted-foreground">
-                                            Posisi gerbong ilustratif; nomor dan status kursi dari server. Geser untuk
-                                            memutar, gunakan kontrol untuk zoom. Denah 2D tetap dapat digunakan.
+                                            Posisi gerbong bersifat ilustratif; nomor dan status kursi berasal langsung
+                                            dari inventori server. Denah 2D di bawah tetap aktif dan tersinkron.
                                         </p>
                                     </div>
                                 )}
 
                                 {preset ? (
-                                    <div className="mx-auto max-w-lg space-y-2.5 rounded-xl border border-border bg-muted/60 p-4 sm:p-5">
-                                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2 text-center font-mono text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                                            <span className="col-span-2">Jendela Kiri (A, B)</span>
+                                    <div className="mx-auto w-full max-w-lg space-y-2.5 rounded-xl border border-border bg-muted/60 p-3 sm:p-5">
+                                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 text-center font-mono text-[10px] font-semibold text-muted-foreground sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem_minmax(0,1fr)_minmax(0,1fr)] sm:gap-2 sm:text-[11px]">
+                                            <span className="col-span-2 truncate">Jendela (A, B)</span>
                                             <span>Lorong</span>
-                                            <span className="col-span-2">Jendela Kanan (C, D)</span>
+                                            <span className="col-span-2 truncate">Jendela (C, D)</span>
                                         </div>
 
                                         {rows.map((row) => (
                                             <div
                                                 key={row}
-                                                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2"
+                                                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem_minmax(0,1fr)_minmax(0,1fr)] sm:gap-2"
                                             >
                                                 {seatButton(byLabel.get(row + 'A'), row + 'A', processing)}
                                                 {seatButton(byLabel.get(row + 'B'), row + 'B', processing)}
-                                                <span className="self-center text-center font-mono text-xs text-muted-foreground">
+                                                <span className="self-center text-center font-mono text-xs text-muted-foreground tabular-nums">
                                                     {row}
                                                 </span>
                                                 {seatButton(byLabel.get(row + 'C'), row + 'C', processing)}
@@ -243,74 +260,91 @@ export default function SeatForm({
                             <section className={`${panel} space-y-4 p-4 sm:p-6`} aria-labelledby="data-penumpang">
                                 <div>
                                     <h3 id="data-penumpang" className="font-heading text-xl font-semibold">
-                                        Data penumpang
+                                        Data Penumpang
                                     </h3>
                                     <p className="mt-1 text-sm text-muted-foreground" role="status">
-                                        {selected.length} dari {count} kursi dipilih. Nama 1–120 karakter untuk
-                                        e-ticket.
+                                        {selected.length} dari {count} kursi dipilih. Isi nama lengkap sesuai identitas
+                                        (1 sampai 120 karakter) untuk pencetakan e-ticket.
                                     </p>
                                 </div>
 
                                 {!selected.length && (
-                                    <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
-                                        Pilih kursi pada denah untuk mengisi nama penumpang.
+                                    <p className="rounded-lg border border-dashed border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+                                        Pilih kursi yang tersedia pada peta gerbong di atas untuk mulai mengisi nama
+                                        penumpang.
                                     </p>
                                 )}
 
                                 <div className="grid gap-4 sm:grid-cols-2">
                                     {selected.map((seat, index) => (
-                                        <label key={seat} className="block text-sm font-semibold">
-                                            Penumpang {index + 1} · Kursi {seat}
+                                        <div key={seat} className="space-y-1">
+                                            <label
+                                                htmlFor={`passenger-${seat}`}
+                                                className="block text-xs font-semibold text-foreground"
+                                            >
+                                                Penumpang {index + 1} (Kursi {seat})
+                                            </label>
                                             <input
+                                                id={`passenger-${seat}`}
                                                 className={field}
                                                 value={names[seat]}
+                                                placeholder="Nama lengkap sesuai identitas"
+                                                autoComplete="name"
                                                 required
                                                 maxLength={120}
                                                 onChange={(e) => change({ ...names, [seat]: e.target.value })}
                                             />
-                                        </label>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                {index === 0 ? 'Pemesan utama' : 'Penumpang pendamping'}
+                                            </p>
+                                        </div>
                                     ))}
                                 </div>
                             </section>
                         </div>
 
-                        <aside className="lg:sticky lg:top-4 lg:self-start" aria-label="Ringkasan perjalanan">
+                        <aside className="lg:sticky lg:top-20 lg:self-start" aria-label="Ringkasan perjalanan">
                             <div className={`${panel} space-y-4 p-4 sm:p-6`}>
                                 <div>
-                                    <h3 className="font-heading text-xl font-semibold">Ringkasan perjalanan</h3>
-                                    <p className="mt-1 text-sm text-muted-foreground">{trip.train}</p>
+                                    <h3 className="font-heading text-xl font-semibold">Ringkasan Perjalanan</h3>
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                        {trip.train} (KA #{trip.id})
+                                    </p>
                                 </div>
 
-                                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-y border-dashed border-border py-4 text-sm">
+                                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 border-y border-dashed border-border py-4 text-sm">
                                     <dt className="text-muted-foreground">Rute</dt>
-                                    <dd className="text-right font-mono font-semibold">
-                                        {trip.origin} → {trip.destination}
+                                    <dd className="text-right font-mono font-semibold text-foreground">
+                                        {stationName(trip.origin)} ({trip.origin}) → {stationName(trip.destination)} (
+                                        {trip.destination})
                                     </dd>
                                     <dt className="text-muted-foreground">Berangkat</dt>
-                                    <dd className="text-right font-mono">{trip.departure}</dd>
+                                    <dd className="text-right font-mono text-xs tabular-nums">{trip.departure} WIB</dd>
                                     <dt className="text-muted-foreground">Tiba</dt>
-                                    <dd className="text-right font-mono">{trip.arrival}</dd>
-                                    <dt className="text-muted-foreground">Kursi</dt>
+                                    <dd className="text-right font-mono text-xs tabular-nums">{trip.arrival} WIB</dd>
+                                    <dt className="text-muted-foreground">Kursi Dipilih</dt>
                                     <dd className="text-right font-mono font-semibold text-primary">
-                                        {selected.length ? selected.join(', ') : '—'}
+                                        {selected.length ? selected.join(', ') : 'Belum dipilih'}
                                     </dd>
                                     <dt className="text-muted-foreground">
                                         Tarif ({selected.length} × {money.format(trip.fare)})
                                     </dt>
-                                    <dd className="text-right font-mono">{money.format(total)}</dd>
+                                    <dd className="text-right font-mono tabular-nums">{money.format(total)}</dd>
                                 </dl>
 
                                 <div className="flex items-baseline justify-between">
-                                    <span className="text-sm font-semibold">Total sementara</span>
-                                    <strong className="font-mono text-2xl text-primary tabular-nums">
+                                    <span className="text-sm font-semibold">Total Pembayaran</span>
+                                    <strong className="font-mono text-2xl font-bold text-primary tabular-nums">
                                         {money.format(total)}
                                     </strong>
                                 </div>
 
-                                <p className="flex gap-2 rounded-md border border-border bg-muted p-3 text-xs text-muted-foreground">
+                                <p className="flex gap-2.5 rounded-lg border border-border bg-muted p-3 text-xs leading-5 text-muted-foreground">
                                     <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-                                    Kursi ditahan setelah reservasi dibuat dan dilepas bila pembayaran melewati batas
-                                    waktu. Total final dihitung server.
+                                    <span>
+                                        Kursi ditahan oleh server saat reservasi dibuat dan dilepas otomatis bila batas
+                                        waktu pembayaran berakhir.
+                                    </span>
                                 </p>
 
                                 <Errors errors={errors} />
@@ -319,14 +353,16 @@ export default function SeatForm({
                             </div>
                         </aside>
 
-                        <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-4 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden print:hidden">
-                            <div>
-                                <p className="text-xs text-muted-foreground">Total ({selected.length} kursi)</p>
-                                <p className="font-mono text-lg font-semibold text-primary tabular-nums">
+                        <div className="sticky bottom-0 z-20 flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden print:hidden">
+                            <div className="min-w-0">
+                                <p className="text-xs text-muted-foreground">
+                                    Total ({selected.length}/{count} kursi)
+                                </p>
+                                <p className="truncate font-mono text-base font-bold text-primary tabular-nums sm:text-lg">
                                     {money.format(total)}
                                 </p>
                             </div>
-                            <div className="min-w-44">{action}</div>
+                            <div className="shrink-0">{action}</div>
                         </div>
                     </>
                 );

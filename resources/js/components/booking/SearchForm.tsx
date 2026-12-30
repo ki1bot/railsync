@@ -40,10 +40,10 @@ export default function SearchForm({
     );
 
     return (
-        <Form action="/" method="get" className="grid grid-cols-1 items-end gap-4 md:grid-cols-12">
+        <Form action="/#jadwal" method="get" className="rail-search-form">
             {({ processing }) => (
                 <>
-                    <label className="md:col-span-5">
+                    <label className="rail-search-origin">
                         <span className={label}>Stasiun Asal</span>
                         <NativeSelect
                             name="origin"
@@ -55,7 +55,7 @@ export default function SearchForm({
                         </NativeSelect>
                     </label>
 
-                    <div className="flex justify-center md:col-span-2">
+                    <div className="rail-search-swap">
                         <button
                             type="button"
                             onClick={swap}
@@ -66,11 +66,13 @@ export default function SearchForm({
                         </button>
                     </div>
 
-                    <label className="md:col-span-5">
+                    <label className="rail-search-destination">
                         <span className={label}>Stasiun Tujuan</span>
                         <NativeSelect
                             name="destination"
                             value={destination}
+                            aria-invalid={invalidRoute || undefined}
+                            aria-describedby={invalidRoute ? 'route-error' : undefined}
                             onChange={(e) => setDestination(e.target.value)}
                             icon={<MapPin />}
                         >
@@ -78,7 +80,7 @@ export default function SearchForm({
                         </NativeSelect>
                     </label>
 
-                    <label className="md:col-span-4">
+                    <label className="rail-search-date">
                         <span className={label}>Tanggal Berangkat</span>
                         <input
                             type="date"
@@ -88,7 +90,7 @@ export default function SearchForm({
                         />
                     </label>
 
-                    <label className="md:col-span-4">
+                    <label className="rail-search-count">
                         <span className={label}>Penumpang</span>
                         <NativeSelect name="count" defaultValue={String(filters.count)} className="tabular-nums">
                             {Array.from({ length: maximum }, (_, i) => i + 1).map((n) => (
@@ -99,7 +101,7 @@ export default function SearchForm({
                         </NativeSelect>
                     </label>
 
-                    <div className="md:col-span-4">
+                    <div className="rail-search-submit">
                         <button className={`${primary} w-full gap-2`} disabled={processing || invalidRoute}>
                             <Search aria-hidden="true" />
                             {processing ? 'Mencari…' : 'Cari Kereta'}
@@ -107,7 +109,7 @@ export default function SearchForm({
                     </div>
 
                     {invalidRoute && (
-                        <p role="alert" className="text-sm font-medium text-destructive md:col-span-12">
+                        <p id="route-error" role="alert" className="col-span-full text-sm font-medium text-destructive">
                             Stasiun asal dan tujuan harus berbeda.
                         </p>
                     )}

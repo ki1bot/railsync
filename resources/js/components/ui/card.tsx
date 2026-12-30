@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { cn } from 'cn';
 
-export const cardSurface = 'rounded-lg border border-border bg-card text-card-foreground';
+export const cardSurface = 'rounded-xl border border-border bg-card text-card-foreground';
 
 function Card({ className, size = 'default', ...props }: React.ComponentProps<'div'> & { size?: 'default' | 'sm' }) {
     return (

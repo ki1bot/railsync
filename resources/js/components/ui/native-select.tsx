@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { cn } from 'cn';
 
 import { inputStyles } from '@/components/ui/input';
@@ -23,11 +24,15 @@ function NativeSelect({
             )}
             <select
                 data-slot="native-select"
-                className={cn(inputStyles, 'truncate pr-8', icon && 'pl-10', className)}
+                className={cn(inputStyles, 'appearance-none truncate pr-9', icon && 'pl-10', className)}
                 {...props}
             >
                 {children}
             </select>
+            <ChevronDown
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
         </div>
     );
 }

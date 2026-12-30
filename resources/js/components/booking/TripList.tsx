@@ -60,10 +60,10 @@ export default function TripList({
     const hasFilter = Boolean(filters.origin || filters.destination || filters.date || filters.count > 1);
 
     return (
-        <section aria-labelledby="jadwal" className="space-y-4 print:hidden">
-            <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-muted p-5 md:flex-row md:items-center">
-                <div>
-                    <h2 id="jadwal" className="font-heading text-2xl font-semibold text-foreground">
+        <section aria-labelledby="jadwal" className="rail-schedules space-y-4 print:hidden">
+            <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-muted p-4 sm:p-5 md:flex-row md:items-center">
+                <div className="min-w-0">
+                    <h2 id="jadwal" className="font-heading text-xl font-semibold text-foreground sm:text-2xl">
                         {heading}
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground tabular-nums">
@@ -72,10 +72,10 @@ export default function TripList({
                     </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                     {hasFilter && (
                         <Link href="/" className={secondary}>
-                            Reset filter
+                            Reset Filter
                         </Link>
                     )}
                     <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -114,7 +114,7 @@ export default function TripList({
                         <article
                             key={t.id}
                             aria-current={isSelected ? 'true' : undefined}
-                            className={`grid grid-cols-1 items-center gap-5 rounded-xl border bg-card p-5 transition-colors duration-100 md:grid-cols-12 ${
+                            className={`grid grid-cols-1 items-center gap-4 rounded-xl border bg-card p-4 transition-colors duration-100 sm:gap-5 sm:p-5 md:grid-cols-12 ${
                                 isSelected
                                     ? 'border-primary ring-1 ring-primary'
                                     : 'border-border hover:border-primary/50'
@@ -164,6 +164,7 @@ export default function TripList({
                                     <p className="font-mono text-xl font-bold text-primary tabular-nums">
                                         {money.format(t.fare)}
                                     </p>
+                                    <span className="text-xs text-muted-foreground">per penumpang</span>
                                     <Badge variant={isLow ? 'warning' : 'success'} className="rounded-full">
                                         {isLow ? <AlertTriangle aria-hidden="true" /> : <Armchair aria-hidden="true" />}
                                         Tersisa {t.free} kursi

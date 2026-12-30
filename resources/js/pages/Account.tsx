@@ -1,8 +1,23 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { ArrowLeft, Eye, EyeOff, Lock, LogOut, Mail, ShieldCheck, TrainFront, User } from 'lucide-react';
+import {
+    ArrowLeft,
+    CalendarClock,
+    Eye,
+    EyeOff,
+    LayoutDashboard,
+    Lock,
+    LogOut,
+    Mail,
+    QrCode,
+    ShieldCheck,
+    TrainFront,
+    User,
+    Users,
+} from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { OperationalShell } from '@/components/OperationalShell';
 import { Errors, Notice, panel, primary, RailShell, secondary } from '@/components/RailShell';
 import { Badge } from '@/components/ui/badge';
 import { inputStyles } from '@/components/ui/input';
@@ -18,19 +33,19 @@ type Props = {
 };
 
 const titles: Record<Mode, string> = {
-    login: 'Masuk',
-    register: 'Daftar akun',
-    forgot: 'Pemulihan kata sandi',
-    reset: 'Atur ulang kata sandi',
-    profile: 'Profil & keamanan akun',
+    login: 'Masuk Akun',
+    register: 'Daftar Akun Baru',
+    forgot: 'Pemulihan Kata Sandi',
+    reset: 'Atur Ulang Kata Sandi',
+    profile: 'Profil & Keamanan Akun',
 };
 
 const subtitles: Record<Mode, string> = {
-    login: 'Masuk untuk mengelola reservasi, pembayaran simulasi, dan e-ticket Anda.',
-    register: 'Buat akun untuk menyimpan riwayat reservasi dan mengakses e-ticket digital.',
+    login: 'Masuk atau buat akun untuk mengelola reservasi dan e-ticket Anda.',
+    register: 'Buat akun penumpang untuk menyimpan riwayat reservasi dan mengakses e-ticket digital.',
     forgot: 'Masukkan alamat email terdaftar untuk menerima tautan pemulihan kata sandi.',
-    reset: 'Buat kata sandi baru untuk mengamankan kembali akun Anda.',
-    profile: 'Perbarui informasi profil dan kelola kata sandi sesi Anda.',
+    reset: 'Buat kata sandi baru minimal 8 karakter untuk mengamankan kembali akun Anda.',
+    profile: 'Perbarui informasi profil akun dan kelola kata sandi sesi Anda.',
 };
 
 const actions: Record<Mode, string> = {
@@ -99,14 +114,14 @@ function InputField({
                     readOnly={readOnly}
                     placeholder={placeholder}
                     required={!readOnly}
-                    className={`${inputStyles} ${icon ? 'pl-10' : ''} ${isPassword ? 'pr-11' : ''} ${readOnly ? 'bg-muted text-muted-foreground' : ''}`}
+                    className={`${inputStyles} ${icon ? 'pl-10' : ''} ${isPassword ? 'pr-12' : ''} ${readOnly ? 'bg-muted text-muted-foreground' : ''}`}
                 />
                 {isPassword && (
                     <button
                         type="button"
                         onClick={() => setVisible((v) => !v)}
                         aria-label={visible ? `Sembunyikan ${label.toLowerCase()}` : `Tampilkan ${label.toLowerCase()}`}
-                        className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                        className="absolute top-1/2 right-0.5 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                     >
                         {visible ? (
                             <EyeOff aria-hidden="true" className="size-4" />
@@ -120,6 +135,12 @@ function InputField({
     );
 }
 
+const portalRoutes = [
+    { label: 'Operator', href: '/login?next=%2Fadmin%2Fdata' },
+    { label: 'Inspector', href: '/login?next=%2Finspector' },
+    { label: 'Admin', href: '/login?next=%2Fadmin' },
+];
+
 export default function Account({ mode, name, email, token, next }: Props) {
     const page = usePage<{ auth?: { role?: string; admin?: boolean; operator?: boolean; inspector?: boolean } }>();
     const flash = page.flash;
@@ -131,164 +152,211 @@ export default function Account({ mode, name, email, token, next }: Props) {
     const newPassword = mode === 'register' || mode === 'reset';
     const isAuthTab = mode === 'login' || mode === 'register';
     const nextQuery = next ? `?next=${encodeURIComponent(next)}` : '';
+    const staffRole = auth?.admin ? 'ADMIN' : auth?.operator ? 'OPERATOR' : auth?.inspector ? 'INSPECTOR' : null;
+
+    const staffNavItems =
+        staffRole === 'ADMIN'
+            ? [
+                  { id: 'dashboard', label: 'Dashboard Admin', icon: <LayoutDashboard />, href: '/admin' },
+                  { id: 'users', label: 'Pengguna & Role', icon: <Users />, href: '/admin/data?tab=users' },
+                  { id: 'schedules', label: 'Jadwal & Stasiun', icon: <CalendarClock />, href: '/admin/data' },
+                  { id: 'profile', label: 'Profil & Keamanan', icon: <User />, href: '/account', active: true },
+              ]
+            : staffRole === 'OPERATOR'
+              ? [
+                    { id: 'data', label: 'Data Operasional', icon: <CalendarClock />, href: '/admin/data' },
+                    { id: 'profile', label: 'Profil Petugas', icon: <User />, href: '/account', active: true },
+                ]
+              : [
+                    { id: 'inspector', label: 'Pemindai Check-In', icon: <QrCode />, href: '/inspector' },
+                    { id: 'profile', label: 'Profil Inspector', icon: <User />, href: '/account', active: true },
+                ];
+
+    const profileContent = (
+        <div
+            className={staffRole === 'ADMIN' ? 'max-w-4xl space-y-6' : 'mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6'}
+        >
+            <div>
+                <h1 className="font-heading text-headline-mobile font-bold sm:text-headline">{titles.profile}</h1>
+                <p className="mt-1 text-sm text-muted-foreground">{subtitles.profile}</p>
+            </div>
+
+            {error && <Errors errors={{ error }} />}
+            <Notice value={notice} />
+
+            <section className={`${panel} space-y-6 p-5 sm:p-6`}>
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-dashed border-border pb-5">
+                    <div className="flex items-center gap-4">
+                        <div
+                            aria-hidden="true"
+                            className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary font-heading text-base font-bold text-primary-foreground"
+                        >
+                            {initials(name)}
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="font-heading text-lg font-semibold">{name}</h2>
+                            <p className="break-all font-mono text-xs text-muted-foreground">
+                                Peran: {auth?.role ?? 'PENGGUNA'} · {email}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {auth?.role && <Badge variant={auth.admin ? 'default' : 'info'}>{auth.role}</Badge>}
+                        <Badge variant="success">
+                            <ShieldCheck aria-hidden="true" />
+                            <span>Akun Aktif</span>
+                        </Badge>
+                        <Form action="/logout" method="post">
+                            {({ processing }) => (
+                                <button className={`${secondary} gap-2`} disabled={processing}>
+                                    <LogOut aria-hidden="true" />
+                                    <span>{processing ? 'Keluar…' : 'Keluar'}</span>
+                                </button>
+                            )}
+                        </Form>
+                    </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                    {!staffRole && (
+                        <Link href="/#reservasi" className={secondary}>
+                            Tiket &amp; Reservasi Saya
+                        </Link>
+                    )}
+                    {auth?.admin && (
+                        <Link href="/admin" className={secondary}>
+                            Kembali ke Dashboard Administrator
+                        </Link>
+                    )}
+                    {(auth?.admin || auth?.operator) && (
+                        <Link href="/admin/data" className={secondary}>
+                            Manajemen Data Operasional
+                        </Link>
+                    )}
+                    {auth?.inspector && (
+                        <Link href="/inspector" className={secondary}>
+                            Portal Pemeriksaan Tiket
+                        </Link>
+                    )}
+                </div>
+
+                <Form key={mode} action={actions.profile} method="post" className="space-y-4">
+                    {({ errors, processing }) => (
+                        <>
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <InputField
+                                    name="name"
+                                    label="Nama Lengkap"
+                                    autoComplete="name"
+                                    value={name}
+                                    icon={<User />}
+                                />
+                                <InputField
+                                    name="email_display"
+                                    label="Alamat Email"
+                                    type="email"
+                                    value={email}
+                                    readOnly
+                                    icon={<Mail />}
+                                />
+                            </div>
+
+                            <Errors errors={errors} />
+
+                            <div className="flex justify-end">
+                                <button className={primary} disabled={processing}>
+                                    {processing ? 'Menyimpan…' : 'Simpan Perubahan Profil'}
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </Form>
+            </section>
+
+            <section className={`${panel} space-y-5 p-5 sm:p-6`}>
+                <div>
+                    <h2 className="font-heading text-lg font-semibold">Ubah Kata Sandi</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        Gunakan kombinasi huruf dan angka minimal 8 karakter untuk menjaga keamanan sesi.
+                    </p>
+                </div>
+
+                <Form action="/account/password" method="post" resetOnSuccess className="space-y-4">
+                    {({ processing, errors }) => (
+                        <>
+                            <div className="grid gap-4 md:grid-cols-3">
+                                <InputField
+                                    name="current_password"
+                                    label="Kata Sandi Saat Ini"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    icon={<Lock />}
+                                />
+                                <InputField
+                                    name="password"
+                                    label="Kata Sandi Baru"
+                                    type="password"
+                                    placeholder="Minimal 8 karakter"
+                                    autoComplete="new-password"
+                                    icon={<Lock />}
+                                />
+                                <InputField
+                                    name="password_confirmation"
+                                    label="Konfirmasi Kata Sandi"
+                                    type="password"
+                                    placeholder="Ulangi kata sandi baru"
+                                    autoComplete="new-password"
+                                    icon={<Lock />}
+                                />
+                            </div>
+
+                            <Errors errors={errors} />
+
+                            <div className="flex justify-end">
+                                <button disabled={processing} className={secondary}>
+                                    {processing ? 'Memproses…' : 'Perbarui Kata Sandi'}
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </Form>
+            </section>
+        </div>
+    );
+
+    if (profile && staffRole) {
+        return (
+            <OperationalShell
+                role={staffRole}
+                layout={staffRole === 'ADMIN' ? 'sidebar' : 'topbar'}
+                navItems={staffNavItems}
+            >
+                <Head title={titles[mode]} />
+                {profileContent}
+            </OperationalShell>
+        );
+    }
 
     return (
         <RailShell signed={profile}>
             <Head title={titles[mode]} />
 
             {profile ? (
-                <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-                    <div>
-                        <h1 className="font-heading text-headline-mobile font-bold sm:text-headline">
-                            {titles.profile}
-                        </h1>
-                        <p className="mt-1 text-sm text-muted-foreground">{subtitles.profile}</p>
-                    </div>
-
-                    {error && <Errors errors={{ error }} />}
-                    <Notice value={notice} />
-
-                    <section className={`${panel} space-y-6 p-5 sm:p-6`}>
-                        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
-                            <div className="flex items-center gap-4">
-                                <div
-                                    aria-hidden="true"
-                                    className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary font-heading text-base font-bold text-primary-foreground"
-                                >
-                                    {initials(name)}
-                                </div>
-                                <div className="min-w-0">
-                                    <h2 className="font-heading text-lg font-semibold">{name}</h2>
-                                    <p className="break-all font-mono text-xs text-muted-foreground">{email}</p>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-3">
-                                {auth?.role && <Badge variant={auth.admin ? 'default' : 'info'}>{auth.role}</Badge>}
-                                <Badge variant="success">
-                                    <ShieldCheck aria-hidden="true" />
-                                    Akun aktif
-                                </Badge>
-                                <Form action="/logout" method="post">
-                                    {({ processing }) => (
-                                        <button className={`${secondary} gap-2`} disabled={processing}>
-                                            <LogOut aria-hidden="true" />
-                                            {processing ? 'Keluar…' : 'Keluar'}
-                                        </button>
-                                    )}
-                                </Form>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                            <Link href="/#reservasi" className={secondary}>
-                                Tiket &amp; Reservasi Saya
-                            </Link>
-                            {auth?.admin && (
-                                <Link href="/admin" className={secondary}>
-                                    Dashboard Administrator
-                                </Link>
-                            )}
-                            {(auth?.admin || auth?.operator) && (
-                                <Link href="/admin/data" className={secondary}>
-                                    Manajemen Data Operasional
-                                </Link>
-                            )}
-                            {auth?.inspector && (
-                                <Link href="/#inspeksi" className={secondary}>
-                                    Pemeriksaan Tiket
-                                </Link>
-                            )}
-                        </div>
-
-                        <Form key={mode} action={actions.profile} method="post" className="space-y-4">
-                            {({ errors, processing }) => (
-                                <>
-                                    <div className="grid gap-4 md:grid-cols-2">
-                                        <InputField
-                                            name="name"
-                                            label="Nama lengkap"
-                                            autoComplete="name"
-                                            value={name}
-                                            icon={<User />}
-                                        />
-                                        <InputField
-                                            name="email_display"
-                                            label="Alamat email"
-                                            type="email"
-                                            value={email}
-                                            readOnly
-                                            icon={<Mail />}
-                                        />
-                                    </div>
-
-                                    <Errors errors={errors} />
-
-                                    <div className="flex justify-end">
-                                        <button className={primary} disabled={processing}>
-                                            {processing ? 'Menyimpan…' : 'Simpan perubahan profil'}
-                                        </button>
-                                    </div>
-                                </>
-                            )}
-                        </Form>
-                    </section>
-
-                    <section className={`${panel} space-y-5 p-5 sm:p-6`}>
-                        <div>
-                            <h2 className="font-heading text-lg font-semibold">Ubah kata sandi</h2>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                Gunakan kombinasi huruf dan angka yang kuat untuk menjaga keamanan sesi.
-                            </p>
-                        </div>
-
-                        <Form action="/account/password" method="post" resetOnSuccess className="space-y-4">
-                            {({ processing, errors }) => (
-                                <>
-                                    <div className="grid gap-4 md:grid-cols-3">
-                                        <InputField
-                                            name="current_password"
-                                            label="Kata sandi saat ini"
-                                            type="password"
-                                            autoComplete="current-password"
-                                            icon={<Lock />}
-                                        />
-                                        <InputField
-                                            name="password"
-                                            label="Kata sandi baru"
-                                            type="password"
-                                            autoComplete="new-password"
-                                            icon={<Lock />}
-                                        />
-                                        <InputField
-                                            name="password_confirmation"
-                                            label="Konfirmasi kata sandi"
-                                            type="password"
-                                            autoComplete="new-password"
-                                            icon={<Lock />}
-                                        />
-                                    </div>
-
-                                    <Errors errors={errors} />
-
-                                    <div className="flex justify-end">
-                                        <button disabled={processing} className={secondary}>
-                                            {processing ? 'Memproses…' : 'Perbarui kata sandi'}
-                                        </button>
-                                    </div>
-                                </>
-                            )}
-                        </Form>
-                    </section>
-                </div>
+                profileContent
             ) : (
-                <div className="mx-auto max-w-md px-4 py-10 sm:px-6 sm:py-14">
+                <div className="mx-auto w-full max-w-md px-4 py-10 sm:px-6 sm:py-14">
                     <div className="mb-6 text-center">
-                        <div className="inline-flex items-center gap-2 font-heading text-xl font-bold text-primary">
-                            <TrainFront aria-hidden="true" className="size-6" />
-                            RailSync
-                        </div>
-                        <h1 className="mt-3 font-heading text-2xl font-bold tracking-tight">{titles[mode]}</h1>
+                        <Link
+                            href="/"
+                            className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 font-heading text-2xl font-bold tracking-tight text-primary"
+                        >
+                            <TrainFront aria-hidden="true" className="size-7" />
+                            <span>RailSync</span>
+                        </Link>
+                        {!isAuthTab && (
+                            <h1 className="mt-2 font-heading text-xl font-bold tracking-tight">{titles[mode]}</h1>
+                        )}
                         <p className="mt-1.5 text-sm text-muted-foreground">{subtitles[mode]}</p>
                     </div>
 
@@ -305,15 +373,17 @@ export default function Account({ mode, name, email, token, next }: Props) {
                     )}
 
                     <section className={`${panel} overflow-hidden`}>
+                        {isAuthTab ? <h1 className="sr-only">{titles[mode]}</h1> : null}
+
                         {isAuthTab && (
                             <nav
-                                aria-label="Pilih masuk atau daftar"
-                                className="grid grid-cols-2 border-b border-border"
+                                aria-label="Mode autentikasi"
+                                className="grid grid-cols-2 border-b border-border px-4 pt-2 sm:px-6"
                             >
                                 <Link
                                     href={`/login${nextQuery}`}
                                     aria-current={mode === 'login' ? 'page' : undefined}
-                                    className={`flex min-h-12 items-center justify-center border-b-2 text-sm font-semibold transition-colors duration-100 ${
+                                    className={`flex min-h-11 items-center justify-center border-b-2 text-sm font-semibold transition-colors duration-100 ${
                                         mode === 'login'
                                             ? 'border-primary text-primary'
                                             : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -324,13 +394,13 @@ export default function Account({ mode, name, email, token, next }: Props) {
                                 <Link
                                     href={`/register${nextQuery}`}
                                     aria-current={mode === 'register' ? 'page' : undefined}
-                                    className={`flex min-h-12 items-center justify-center border-b-2 text-sm font-semibold transition-colors duration-100 ${
+                                    className={`flex min-h-11 items-center justify-center border-b-2 text-sm font-semibold transition-colors duration-100 ${
                                         mode === 'register'
                                             ? 'border-primary text-primary'
                                             : 'border-transparent text-muted-foreground hover:text-foreground'
                                     }`}
                                 >
-                                    Daftar akun
+                                    Daftar Akun
                                 </Link>
                             </nav>
                         )}
@@ -342,18 +412,18 @@ export default function Account({ mode, name, email, token, next }: Props) {
                                     {mode === 'register' && (
                                         <InputField
                                             name="name"
-                                            label="Nama lengkap"
+                                            label="Nama Lengkap"
                                             autoComplete="name"
-                                            placeholder="Nama sesuai identitas"
+                                            placeholder="Nama lengkap sesuai identitas"
                                             icon={<User />}
                                         />
                                     )}
 
                                     <InputField
                                         name="email"
-                                        label="Alamat email"
+                                        label="Alamat Email"
                                         type="email"
-                                        autoComplete="username"
+                                        autoComplete="email"
                                         placeholder="nama@email.id"
                                         value={mode === 'reset' ? email : undefined}
                                         readOnly={mode === 'reset' && !!email}
@@ -363,15 +433,16 @@ export default function Account({ mode, name, email, token, next }: Props) {
                                     {(mode === 'login' || newPassword) && (
                                         <InputField
                                             name="password"
-                                            label={newPassword ? 'Kata sandi baru' : 'Kata sandi'}
+                                            label={newPassword ? 'Kata Sandi Baru' : 'Kata Sandi'}
                                             type="password"
+                                            placeholder={newPassword ? 'Minimal 8 karakter' : 'Masukkan kata sandi'}
                                             autoComplete={newPassword ? 'new-password' : 'current-password'}
                                             icon={<Lock />}
                                             rightAction={
                                                 mode === 'login' ? (
                                                     <Link
                                                         href="/forgot-password"
-                                                        className="text-xs font-semibold text-primary hover:underline"
+                                                        className="inline-flex min-h-11 items-center text-xs font-semibold text-primary hover:underline"
                                                     >
                                                         Lupa kata sandi?
                                                     </Link>
@@ -383,8 +454,9 @@ export default function Account({ mode, name, email, token, next }: Props) {
                                     {newPassword && (
                                         <InputField
                                             name="password_confirmation"
-                                            label="Konfirmasi kata sandi"
+                                            label="Konfirmasi Kata Sandi"
                                             type="password"
+                                            placeholder="Ulangi kata sandi baru"
                                             autoComplete="new-password"
                                             icon={<Lock />}
                                         />
@@ -393,9 +465,9 @@ export default function Account({ mode, name, email, token, next }: Props) {
                                     {mode === 'reset' && <input name="token" type="hidden" value={token} />}
 
                                     {mode === 'register' && (
-                                        <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
-                                            RailSync adalah aplikasi simulasi reservasi kereta api dan tidak berafiliasi
-                                            dengan operator kereta api nyata.
+                                        <p className="rounded-lg border border-border bg-muted p-3 text-xs leading-5 text-muted-foreground">
+                                            RailSync merupakan sistem simulasi reservasi kereta api dan tidak
+                                            berafiliasi dengan operator kereta api nyata.
                                         </p>
                                     )}
 
@@ -405,27 +477,56 @@ export default function Account({ mode, name, email, token, next }: Props) {
                                         {processing
                                             ? 'Memproses…'
                                             : mode === 'forgot'
-                                              ? 'Kirim tautan pemulihan'
+                                              ? 'Kirim Tautan Pemulihan'
                                               : mode === 'login'
                                                 ? 'Masuk ke RailSync'
-                                                : titles[mode]}
+                                                : mode === 'register'
+                                                  ? 'Buat Akun Penumpang'
+                                                  : titles[mode]}
                                     </button>
                                 </>
                             )}
                         </Form>
                     </section>
 
-                    <div className="mt-5 flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-muted-foreground">
-                        {!isAuthTab && (
-                            <Link href="/login" className="inline-flex items-center gap-1 text-primary hover:underline">
+                    <div className="mt-5 flex flex-col items-center gap-3 text-xs font-semibold text-muted-foreground">
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                            {!isAuthTab && (
+                                <Link
+                                    href="/login"
+                                    className="inline-flex min-h-11 items-center gap-1.5 px-2 text-primary hover:underline"
+                                >
+                                    <ArrowLeft aria-hidden="true" className="size-3.5" />
+                                    <span>Kembali ke Halaman Masuk</span>
+                                </Link>
+                            )}
+                            <Link
+                                href="/"
+                                className="inline-flex min-h-11 items-center gap-1.5 px-2 hover:text-primary hover:underline"
+                            >
                                 <ArrowLeft aria-hidden="true" className="size-3.5" />
-                                Kembali ke halaman masuk
+                                <span>Kembali ke Pencarian Sebagai Guest</span>
                             </Link>
+                        </div>
+
+                        {mode === 'login' && (
+                            <div className="flex w-full flex-wrap items-center justify-center gap-1.5 border-t border-dashed border-border pt-3">
+                                <span className="text-muted-foreground">Tujuan Portal Petugas:</span>
+                                {portalRoutes.map((portal) => (
+                                    <Link
+                                        key={portal.label}
+                                        href={portal.href}
+                                        className={`inline-flex min-h-11 items-center rounded-md border px-3 text-xs font-semibold transition-colors duration-100 ${
+                                            next && decodeURIComponent(portal.href.split('next=')[1] ?? '') === next
+                                                ? 'border-primary bg-accent text-primary'
+                                                : 'border-border bg-muted text-foreground hover:border-primary'
+                                        }`}
+                                    >
+                                        {portal.label}
+                                    </Link>
+                                ))}
+                            </div>
                         )}
-                        <Link href="/" className="inline-flex items-center gap-1 hover:text-primary hover:underline">
-                            <ArrowLeft aria-hidden="true" className="size-3.5" />
-                            Kembali ke pencarian
-                        </Link>
                     </div>
                 </div>
             )}

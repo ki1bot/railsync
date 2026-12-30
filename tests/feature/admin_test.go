@@ -69,8 +69,23 @@ func TestAdminDataRequiresRole(t *testing.T) {
 		t.Fatalf("expected 403 for plain user, got %d", res.Status)
 	}
 
+	if res := client.ActingAs(&user).Get("/inspector"); res.Status != 403 {
+		t.Fatalf("expected 403 for plain user on /inspector, got %d", res.Status)
+	}
+
 	if res := newOperatorClient(t).Get("/admin/data"); res.Status != 200 {
 		t.Fatalf("expected 200 for operator, got %d", res.Status)
+	}
+
+	inspectorClient := tests.New(t)
+	inspectorUser := inspectorClient.Create(factories.User, func(u *models.User) {
+		u.Email = "inspector@test.local"
+	})
+	if _, err := db.Exec(inspectorClient.Context(), "insert into rail_staff(user_id,role) values (?, 'INSPECTOR')", inspectorUser.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := inspectorClient.ActingAs(&inspectorUser).Get("/inspector"); res.Status != 200 {
+		t.Fatalf("expected 200 for inspector on /inspector, got %d", res.Status)
 	}
 }
 
@@ -149,6 +164,11 @@ func TestScheduleCrudAndSeatGeneration(t *testing.T) {
 	client := newAdminClient(t)
 	seedStations(t, client)
 
+	date, err := db.SelectOne[string](client.Context(), "select to_char((now() at time zone 'Asia/Jakarta') + interval '2 days', 'YYYY-MM-DD')")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	post(client, "/admin/stations", url.Values{
 		"code":     {"JKT"},
 		"name":     {"Jakarta"},
@@ -159,8 +179,8 @@ func TestScheduleCrudAndSeatGeneration(t *testing.T) {
 		"train":       {"Serayu Test"},
 		"origin":      {"JKT"},
 		"destination": {"BD"},
-		"departs":     {"2026-12-30T09:00"},
-		"arrives":     {"2026-12-30T11:00"},
+		"departs":     {date + "T09:00"},
+		"arrives":     {date + "T11:00"},
 		"fare":        {"120000"},
 		"seats":       {"8"},
 	})
@@ -182,8 +202,8 @@ func TestScheduleCrudAndSeatGeneration(t *testing.T) {
 		"train":       {"Serayu Test"},
 		"origin":      {"JKT"},
 		"destination": {"BD"},
-		"departs":     {"2026-12-30T10:00"},
-		"arrives":     {"2026-12-30T12:00"},
+		"departs":     {date + "T10:00"},
+		"arrives":     {date + "T12:00"},
 		"fare":        {"150000"},
 	})
 
@@ -197,15 +217,19 @@ func TestScheduleCrudAndSeatGeneration(t *testing.T) {
 
 	// A schedule with a reservation cannot be deleted.
 	actor := client.Create(factories.User)
-	if _, err := db.SelectOne[string](
+	reservation, err := db.SelectOne[string](
 		client.Context(),
 		"select rail_book(?,?,?::uuid,?::jsonb)",
 		actor.ID,
 		scheduleID,
 		"30000000-0000-4000-8000-000000000001",
 		`[{"seat":"01A","name":"Test Passenger"}]`,
-	); err != nil {
+	)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(reservation) != 36 {
+		t.Fatalf("reservation setup failed: %s", reservation)
 	}
 
 	post(client, "/admin/schedules/"+strconv.FormatInt(scheduleID, 10)+"/delete", url.Values{})

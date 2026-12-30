@@ -47,6 +47,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/admin", admin.Index)
 		route.Get("/admin/data", admin.Data)
+		route.Get("/inspector", welcome.InspectorPage)
 
 		route.Post("/admin/stations", admin.StoreStation)
 		route.Post("/admin/stations/{code}/update", admin.UpdateStation)

@@ -1,8 +1,9 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { Building2, CalendarClock, ClockAlert, RefreshCw, Users } from 'lucide-react';
-import { useState } from 'react';
+import { Building2, CalendarClock, ClockAlert, LayoutDashboard, RefreshCw, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
-import { Errors, field, money, Notice, panel, primary, RailShell, secondary } from '@/components/RailShell';
+import { OperationalShell } from '@/components/OperationalShell';
+import { Errors, field, money, Notice, panel, primary, secondary } from '@/components/RailShell';
 import { Badge } from '@/components/ui/badge';
 import {
     Dialog,
@@ -97,8 +98,32 @@ const reservationBadge: Record<string, 'warning' | 'success' | 'destructive' | '
 };
 
 export default function AdminData(p: Props) {
-    const flash = usePage().flash as { notice?: string; error?: string } | undefined;
-    const [tab, setTab] = useState<Tab>('schedules');
+    const page = usePage();
+    const flash = page.flash as { notice?: string; error?: string } | undefined;
+
+    function resolveInitialTab(url: string): Tab {
+        const query = url.split('?')[1]?.split('#')[0] ?? '';
+        const requested = new URLSearchParams(query).get('tab');
+        if (requested === 'stations' || requested === 'reservations' || requested === 'schedules') {
+            return requested;
+        }
+        if (requested === 'users' && p.is_admin) {
+            return 'users';
+        }
+        return 'schedules';
+    }
+
+    const [tab, setTabState] = useState<Tab>(() => resolveInitialTab(page.url));
+
+    useEffect(() => {
+        setTabState(resolveInitialTab(page.url));
+    }, [page.url, p.is_admin]);
+
+    function setTab(next: Tab) {
+        setTabState(next);
+        const url = next === 'schedules' ? '/admin/data' : `/admin/data?tab=${next}`;
+        window.history.replaceState(window.history.state, '', url);
+    }
     const [editingSchedule, setEditingSchedule] = useState<number | null>(null);
     const [schedule, setSchedule] = useState<ScheduleForm>(emptySchedule);
     const [editingStation, setEditingStation] = useState<string | null>(null);
@@ -126,6 +151,7 @@ export default function AdminData(p: Props) {
             fare: String(item.fare),
             seats: String(item.seats),
         });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function resetSchedule() {
@@ -136,6 +162,7 @@ export default function AdminData(p: Props) {
     function editStation(item: Station) {
         setEditingStation(item.code);
         setStation({ code: item.code, name: item.name, timezone: item.timezone });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function resetStation() {
@@ -179,25 +206,53 @@ export default function AdminData(p: Props) {
         (item) => !reservationFilter || item.status === reservationFilter,
     );
 
+    const pendingHoldCount = p.reservations.filter((item) => item.status === 'PENDING_PAYMENT').length;
+
     const tabs: { id: Tab; label: string; count: number; icon: typeof CalendarClock }[] = [
-        { id: 'schedules', label: 'Jadwal & tarif', count: p.schedules.length, icon: CalendarClock },
+        { id: 'schedules', label: 'Jadwal & Tarif', count: p.schedules.length, icon: CalendarClock },
         { id: 'stations', label: 'Stasiun', count: p.stations.length, icon: Building2 },
-        { id: 'reservations', label: 'Reservasi & kedaluwarsa', count: p.reservations.length, icon: ClockAlert },
+        { id: 'reservations', label: 'Reservasi & Kedaluwarsa', count: p.reservations.length, icon: ClockAlert },
         ...(p.is_admin
-            ? [{ id: 'users' as const, label: 'Pengguna & peran', count: p.users.length, icon: Users }]
+            ? [{ id: 'users' as const, label: 'Pengguna & Peran', count: p.users.length, icon: Users }]
             : []),
     ];
 
-    return (
-        <RailShell signed admin={p.is_admin} operator={!p.is_admin}>
-            <Head title="Manajemen data operasional" />
+    const shellNavItems = [
+        ...(p.is_admin
+            ? [
+                  {
+                      id: 'admin-dashboard',
+                      label: 'Ringkasan Sistem',
+                      icon: <LayoutDashboard aria-hidden="true" />,
+                      href: '/admin',
+                  },
+              ]
+            : []),
+        ...tabs.map(({ id, label, count, icon: Icon }) => ({
+            id,
+            label,
+            badge: count,
+            icon: <Icon aria-hidden="true" />,
+            active: tab === id,
+            onClick: () => setTab(id),
+        })),
+    ];
 
-            <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+    return (
+        <OperationalShell
+            role={p.is_admin ? 'ADMIN' : 'OPERATOR'}
+            layout={p.is_admin ? 'sidebar' : 'topbar'}
+            navItems={shellNavItems}
+            subtitle="Pengelolaan jadwal perjalanan, stasiun, dan pelepasan reservasi kedaluwarsa."
+        >
+            <Head title="Manajemen Data Operasional" />
+
+            <div className={p.is_admin ? 'min-w-0 space-y-6' : 'mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6'}>
                 <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <div className="flex items-center gap-2">
                             <h1 className="font-heading text-headline-mobile font-bold sm:text-headline">
-                                Manajemen data operasional
+                                Manajemen Data Operasional
                             </h1>
                             <Badge variant={p.is_admin ? 'default' : 'info'}>{p.is_admin ? 'ADMIN' : 'OPERATOR'}</Badge>
                         </div>
@@ -210,7 +265,7 @@ export default function AdminData(p: Props) {
 
                     {p.is_admin && (
                         <Link href="/admin" className={secondary}>
-                            Dashboard administrator
+                            Dashboard Administrator
                         </Link>
                     )}
                 </div>
@@ -218,10 +273,44 @@ export default function AdminData(p: Props) {
                 {flash?.error && <Errors errors={{ error: flash.error }} />}
                 <Notice value={flash?.notice} />
 
+                <div className="grid gap-4 sm:grid-cols-3">
+                    <div className={`${panel} p-4`}>
+                        <p className="text-xs font-semibold text-muted-foreground">Jadwal Perjalanan</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-primary tabular-nums">
+                            {p.schedules.length}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">Anti-overlap rangkaian aktif</p>
+                    </div>
+                    <div className={`${panel} p-4`}>
+                        <p className="text-xs font-semibold text-muted-foreground">Master Stasiun Aktif</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-foreground tabular-nums">
+                            {activeStations.length} / {p.stations.length}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">Zona waktu IANA terverifikasi</p>
+                    </div>
+                    <div className={`${panel} flex items-center justify-between gap-3 p-4`}>
+                        <div>
+                            <p className="text-xs font-semibold text-muted-foreground">Hold Menunggu Bayar</p>
+                            <p className="mt-1 font-mono text-2xl font-bold text-warning tabular-nums">
+                                {pendingHoldCount}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">Siap rekonsiliasi kedaluwarsa</p>
+                        </div>
+                        <Form action="/admin/expired" method="post">
+                            {({ processing }) => (
+                                <button type="submit" disabled={processing} className={`${secondary} gap-1.5 text-xs`}>
+                                    <RefreshCw aria-hidden="true" className="size-3.5" />
+                                    <span>{processing ? 'Proses…' : 'Lepas Hold'}</span>
+                                </button>
+                            )}
+                        </Form>
+                    </div>
+                </div>
+
                 <div
                     role="tablist"
                     aria-label="Modul data operasional"
-                    className="flex flex-wrap gap-2 border-b border-border pb-3"
+                    className={`flex flex-wrap gap-2 border-b border-border pb-3 ${p.is_admin ? 'lg:hidden' : ''}`}
                 >
                     {tabs.map(({ id, label, count, icon: Icon }) => (
                         <button
@@ -269,7 +358,7 @@ export default function AdminData(p: Props) {
                                 onChange={(e) => setScheduleQuery(e.target.value)}
                                 placeholder="Cari kereta atau rute…"
                                 aria-label="Cari jadwal"
-                                className="min-h-10 rounded-md border border-input bg-card px-3 text-xs"
+                                className="min-h-11 rounded-md border border-input bg-card px-3 text-xs"
                             />
                         </div>
 
@@ -389,7 +478,7 @@ export default function AdminData(p: Props) {
                             )}
                         </Form>
 
-                        <div className="overflow-x-auto">
+                        <div className="overflow-x-auto rounded-lg border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted text-xs text-muted-foreground">
                                     <tr>
@@ -428,7 +517,7 @@ export default function AdminData(p: Props) {
                                                                 defaultValue={item.status || 'SCHEDULED'}
                                                                 disabled={processing}
                                                                 aria-label={`Status jadwal ${item.train}`}
-                                                                className="min-h-9 rounded-md border border-input bg-card px-2 text-xs"
+                                                                className="min-h-11 rounded-md border border-input bg-card px-2 text-xs"
                                                             >
                                                                 <option value="SCHEDULED">SCHEDULED</option>
                                                                 <option value="DEPARTED">DEPARTED</option>
@@ -437,7 +526,7 @@ export default function AdminData(p: Props) {
                                                             <button
                                                                 type="submit"
                                                                 disabled={processing}
-                                                                className="min-h-9 px-2 text-xs font-semibold text-primary underline"
+                                                                className="min-h-11 px-2.5 text-xs font-semibold text-primary underline"
                                                             >
                                                                 Set
                                                             </button>
@@ -452,12 +541,12 @@ export default function AdminData(p: Props) {
                                                 {item.seats} kursi · {item.reservations} res.
                                             </td>
                                             <td className="p-3">
-                                                <div className="flex flex-wrap items-center gap-3">
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     {item.reservations === 0 ? (
                                                         <button
                                                             type="button"
                                                             onClick={() => editSchedule(item)}
-                                                            className="min-h-9 text-xs font-semibold text-primary underline"
+                                                            className="min-h-11 px-2 text-xs font-semibold text-primary underline"
                                                         >
                                                             Ubah
                                                         </button>
@@ -474,7 +563,7 @@ export default function AdminData(p: Props) {
                                                                     'Jadwal yang sudah memiliki reservasi akan ditolak oleh server.',
                                                             })
                                                         }
-                                                        className="min-h-9 text-xs font-semibold text-destructive underline"
+                                                        className="min-h-11 px-2 text-xs font-semibold text-destructive underline"
                                                     >
                                                         Hapus
                                                     </button>
@@ -510,7 +599,7 @@ export default function AdminData(p: Props) {
                                 onChange={(e) => setStationQuery(e.target.value)}
                                 placeholder="Cari kode atau nama stasiun…"
                                 aria-label="Cari stasiun"
-                                className="min-h-10 rounded-md border border-input bg-card px-3 text-xs"
+                                className="min-h-11 rounded-md border border-input bg-card px-3 text-xs"
                             />
                         </div>
 
@@ -574,7 +663,7 @@ export default function AdminData(p: Props) {
                             )}
                         </Form>
 
-                        <div className="overflow-x-auto">
+                        <div className="overflow-x-auto rounded-lg border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted text-xs text-muted-foreground">
                                     <tr>
@@ -601,11 +690,11 @@ export default function AdminData(p: Props) {
                                             </td>
                                             <td className="p-3 font-mono tabular-nums">{item.schedules}</td>
                                             <td className="p-3">
-                                                <div className="flex flex-wrap items-center gap-3">
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     <button
                                                         type="button"
                                                         onClick={() => editStation(item)}
-                                                        className="min-h-9 text-xs font-semibold text-primary underline"
+                                                        className="min-h-11 px-2 text-xs font-semibold text-primary underline"
                                                     >
                                                         Ubah
                                                     </button>
@@ -614,7 +703,7 @@ export default function AdminData(p: Props) {
                                                             <button
                                                                 type="submit"
                                                                 disabled={processing}
-                                                                className="min-h-9 text-xs font-semibold text-primary underline disabled:opacity-50"
+                                                                className="min-h-11 px-2 text-xs font-semibold text-primary underline disabled:opacity-50"
                                                             >
                                                                 {item.active !== false ? 'Nonaktifkan' : 'Aktifkan'}
                                                             </button>
@@ -630,7 +719,7 @@ export default function AdminData(p: Props) {
                                                                     'Penghapusan akan ditolak jika stasiun masih dipakai oleh jadwal.',
                                                             })
                                                         }
-                                                        className="min-h-9 text-xs font-semibold text-destructive underline"
+                                                        className="min-h-11 px-2 text-xs font-semibold text-destructive underline"
                                                     >
                                                         Hapus
                                                     </button>
@@ -686,7 +775,7 @@ export default function AdminData(p: Props) {
                             </div>
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <div className="overflow-x-auto rounded-lg border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted text-xs text-muted-foreground">
                                     <tr>
@@ -757,11 +846,11 @@ export default function AdminData(p: Props) {
                                 onChange={(e) => setUserQuery(e.target.value)}
                                 placeholder="Cari nama, email, atau peran…"
                                 aria-label="Cari pengguna"
-                                className="min-h-10 rounded-md border border-input bg-card px-3 text-xs"
+                                className="min-h-11 rounded-md border border-input bg-card px-3 text-xs"
                             />
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <div className="overflow-x-auto rounded-lg border border-border">
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-muted text-xs text-muted-foreground">
                                     <tr>
@@ -792,7 +881,7 @@ export default function AdminData(p: Props) {
                                             </td>
                                             <td className="p-3 font-mono tabular-nums">{item.reservations}</td>
                                             <td className="p-3">
-                                                <div className="flex flex-wrap items-center gap-3">
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     <Form
                                                         action={`/admin/users/${item.id}/role`}
                                                         method="post"
@@ -806,7 +895,7 @@ export default function AdminData(p: Props) {
                                                                         item.role === 'PENGGUNA' ? '' : item.role
                                                                     }
                                                                     aria-label={`Peran untuk ${item.name}`}
-                                                                    className="min-h-9 rounded-md border border-input bg-card px-2 text-xs"
+                                                                    className="min-h-11 rounded-md border border-input bg-card px-2 text-xs"
                                                                     disabled={processing}
                                                                 >
                                                                     {item.role === 'PENGGUNA' ? (
@@ -828,7 +917,7 @@ export default function AdminData(p: Props) {
                                                                 <button
                                                                     type="submit"
                                                                     disabled={processing}
-                                                                    className="min-h-9 text-xs font-semibold text-primary underline disabled:opacity-50"
+                                                                    className="min-h-11 px-2 text-xs font-semibold text-primary underline disabled:opacity-50"
                                                                 >
                                                                     Simpan
                                                                 </button>
@@ -841,7 +930,7 @@ export default function AdminData(p: Props) {
                                                             <button
                                                                 type="submit"
                                                                 disabled={processing}
-                                                                className="min-h-9 text-xs font-semibold text-destructive underline disabled:opacity-50"
+                                                                className="min-h-11 px-2 text-xs font-semibold text-destructive underline disabled:opacity-50"
                                                             >
                                                                 {item.active !== false ? 'Nonaktifkan' : 'Aktifkan'}
                                                             </button>
@@ -888,6 +977,6 @@ export default function AdminData(p: Props) {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-        </RailShell>
+        </OperationalShell>
     );
 }

@@ -60,6 +60,8 @@ func share(r *web.Request) (inertia.Props, error) {
 		"operator":  false,
 		"inspector": false,
 		"role":      "",
+		"name":      "",
+		"email":     "",
 	}
 
 	if user := models.CurrentUser(r); user != nil {
@@ -71,6 +73,8 @@ func share(r *web.Request) (inertia.Props, error) {
 		if err == nil {
 			authProps["signed"] = true
 			authProps["role"] = role
+			authProps["name"] = user.Name
+			authProps["email"] = user.Email
 			authProps["admin"] = role == "ADMIN"
 			authProps["operator"] = role == "ADMIN" || role == "OPERATOR"
 			authProps["inspector"] = role == "INSPECTOR"

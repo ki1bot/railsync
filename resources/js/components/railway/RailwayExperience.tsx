@@ -90,7 +90,7 @@ export default memo(function RailwayExperience({
                                         type="button"
                                         aria-pressed={cameraView === option.id}
                                         onClick={() => setCameraView(option.id)}
-                                        className={`min-h-10 rounded-md border px-3 py-1.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                                        className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                                             cameraView === option.id
                                                 ? 'border-primary bg-primary text-primary-foreground'
                                                 : 'border-border bg-card text-primary hover:bg-muted'
@@ -133,7 +133,7 @@ export default memo(function RailwayExperience({
                                     type="button"
                                     onClick={() => stepStage(-1)}
                                     aria-label="Tahap storyboard sebelumnya"
-                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-primary hover:text-primary"
+                                    className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:border-primary hover:text-primary"
                                 >
                                     <ChevronLeft aria-hidden="true" className="size-3.5" />
                                     Sebelumnya
@@ -142,7 +142,7 @@ export default memo(function RailwayExperience({
                                     type="button"
                                     onClick={() => stepStage(1)}
                                     aria-label="Tahap storyboard berikutnya"
-                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground hover:border-primary hover:text-primary"
+                                    className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:border-primary hover:text-primary"
                                 >
                                     Berikutnya
                                     <ChevronRight aria-hidden="true" className="size-3.5" />
